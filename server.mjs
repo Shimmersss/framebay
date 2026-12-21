@@ -4,7 +4,8 @@ import { pipeline } from 'node:stream/promises'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { randomUUID, createHash } from 'node:crypto'
-import { extname, join } from 'node:path'
+import { createRequire } from 'node:module'
+import { extname, join, resolve } from 'node:path'
 import { runtime } from './runtime.mjs'
 import { render } from './render.mjs'
 import { validate, demo, story, str, num, check } from './web/project.js'
@@ -71,7 +72,7 @@ function serve(req, res, file) {
   res.on('close', () => stream.destroy())
   stream.on('error', () => res.destroy()).pipe(res)
 }
-async function register(id, file, name) {
+async function register(id, file, name, voiceInfo) {
   const kind = formats[extname(file)].split('/')[0]
   let info
   try {
@@ -83,7 +84,9 @@ async function register(id, file, name) {
         '-protocol_whitelist',
         'file',
         '-format_whitelist',
-        'mov,matroska,webm,wav,ogg,mp3,aac,image2,jpeg_pipe,png_pipe,webp_pipe',
+        voiceInfo
+          ? 'wav'
+          : 'mov,matroska,webm,wav,ogg,mp3,aac,image2,jpeg_pipe,png_pipe,webp_pipe',
         '-show_entries',
         'stream=codec_type,codec_name,width,height:format=duration',
         '-of',
@@ -106,43 +109,117 @@ async function register(id, file, name) {
     )
   const duration =
     kind === 'image' ? 0 : num(Number(info.format.duration), 0.01, 86400)
-  const a = { id, name, kind, duration, url: '/assets/' + id, file, sound }
+  const a = {
+    id, name, kind, duration, url: '/assets/' + id, file, sound, ...voiceInfo,
+  }
   save('data/assets/' + id + '.json', a)
   assets.set(id, a)
   return a
 }
+const voices = [
+  { id: 'chaowen', label: '超文', engine: 'piper', styles: ['neutral'] },
+  { id: 'xiao_ya', label: '小雅', engine: 'piper', styles: ['neutral'] },
+  { id: 'qwen3_narrator', label: 'Qwen3 旁白', engine: 'qwen3', styles: ['neutral'] },
+  { id: 'indextts_narrator', label: 'IndexTTS 旁白', engine: 'indextts', styles: ['neutral'] },
+]
+const python = 'data/tts/venv/bin/python3'
+const synthesize = 'tts/synthesize.py'
+const requireRuntime = createRequire(join(runtime, 'package.json'))
+
+async function requireFile(path, mode = fs.constants.R_OK) {
+  await fs.promises.access(path, mode)
+  check((await fs.promises.stat(path)).isFile(), '缺少配音文件')
+}
+
+async function voiceAvailable({ id, engine }) {
+  try {
+    if (engine === 'piper') {
+      const dir = 'data/models/vits-piper-zh_CN-' + id + '-medium-int8'
+      const files = [
+        'zh_CN-' + id + '-medium.onnx', 'tokens.txt', 'lexicon.txt',
+        'date.fst', 'phone.fst', 'number.fst',
+      ]
+      await Promise.all([
+        requireFile('voice.mjs'),
+        requireFile(requireRuntime.resolve('sherpa-onnx-node')),
+        ...files.map((name) => requireFile(join(dir, name))),
+      ])
+    } else {
+      await Promise.all([
+        requireFile('data/tts/' + id + '.ready'),
+        requireFile(python, fs.constants.X_OK),
+        requireFile(synthesize),
+      ])
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function listVoices() {
+  return {
+    voices: await Promise.all(
+      voices.map(async (v) => ({ ...v, available: await voiceAvailable(v) })),
+    ),
+  }
+}
+
 let activeVoice = false,
   queue = Promise.resolve()
-async function voice({ text, voice = 'chaowen', speed = 1 }) {
+async function voice(input) {
   check(
-    str(text, 300).trim() && ['chaowen', 'xiao_ya'].includes(voice),
-    '需要有效的文案与音色',
+    input &&
+      typeof input === 'object' &&
+      !Array.isArray(input) &&
+      Object.keys(input).every((k) =>
+        ['text', 'voice', 'style', 'speed'].includes(k),
+      ),
+    '只接受 text、voice、style 和 speed',
   )
+  const { text, voice = 'chaowen', style = 'neutral', speed = 1 } = input
+  const selected = voices.find((v) => v.id === voice)
+  check(str(text, 300).trim() && selected, '需要有效的文案与音色')
   num(speed, 0.75, 1.5)
+  check(selected.styles.includes(style), selected.label + ' 不支持此配音风格')
   check(!activeVoice, '有配音正在生成，请稍后重试')
   activeVoice = true
   try {
+    check(
+      await voiceAvailable(selected),
+      selected.label + ' 未就绪，请检查本地模型与运行环境',
+    )
     const id = randomUUID(),
-      file = 'data/assets/' + id + '.wav'
+      file = 'data/assets/' + id + '.wav',
+      piper = selected.engine === 'piper'
+    const args = piper
+      ? ['voice.mjs', voice, String(speed), file]
+      : [
+          synthesize,
+          '--voice', voice,
+          '--style', style,
+          '--speed', String(speed),
+          '--output', resolve(file),
+        ]
     await new Promise((ok, fail) => {
-      const proc = spawn(
-        process.execPath,
-        ['voice.mjs', voice, String(speed), file],
-        { timeout: 90000, stdio: ['pipe', 'ignore', 'inherit'] },
-      )
-      proc
-        .on('error', fail)
-        .on('close', (code) =>
-          code ? fail(Error('配音失败，请检查中文文案与模型')) : ok(),
-        )
+      const proc = spawn(piper ? process.execPath : resolve(python), args, {
+        timeout: piper ? 90000 : 600000,
+        killSignal: 'SIGKILL',
+        stdio: ['pipe', 'ignore', 'ignore'],
+      })
+      proc.on('error', () => fail(Error(selected.label + ' 启动失败')))
+      proc.on('close', (code) => {
+        if (code === 0) ok()
+        else if (proc.killed) fail(Error(selected.label + ' 配音超时'))
+        else fail(Error(selected.label + ' 配音失败，请检查中文文案与模型'))
+      })
       proc.stdin.on('error', () => {})
       proc.stdin.end(text)
     })
-    return await register(
-      id,
-      file,
-      (voice === 'chaowen' ? '超文' : '小雅') + ' · ' + text.slice(0, 16),
-    )
+    return await register(id, file, selected.label + ' · ' + text.slice(0, 16), {
+      engine: selected.engine,
+      voiceId: selected.id,
+    })
   } finally {
     activeVoice = false
   }
@@ -205,6 +282,7 @@ export const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, origin),
       path = url.pathname,
       key = req.method + ' ' + path
+    if (key === 'GET /api/voices') return json(await listVoices())
     if (key === 'GET /api/templates') return json(listProjectTemplates())
     if (key === 'GET /api/project')
       return json(fs.existsSync(projectFile) ? read(projectFile) : demo)

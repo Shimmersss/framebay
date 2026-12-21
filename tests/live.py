@@ -38,13 +38,16 @@ rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
 rpc("notifications/initialized", {})
 tools = [t["name"] for t in rpc("tools/list", {})["tools"]]
 print(tools)
-assert len(tools) == 8 and set(tools) == {
+assert len(tools) == 9 and set(tools) == {
     "list_assets", "get_project", "list_project_templates", "save_project",
-    "create_story", "synthesize_voice", "submit_render", "get_job",
+    "create_story", "list_voices", "synthesize_voice", "submit_render", "get_job",
 }
 assets = call("list_assets")["assets"]
 current = call("get_project")
 assert current["name"] == "远方的回声" and current["music"]
+voices = {v["id"]: v for v in call("list_voices")["voices"]}
+assert voices.keys() == {"chaowen", "xiao_ya", "qwen3_narrator", "indextts_narrator"}
+assert voices["chaowen"]["available"] and "neutral" in voices["chaowen"]["styles"]
 template = call("list_project_templates")["templates"][0]
 assert template["id"] == "signal-study" and template["name"] == "信号之间 · 动效模板"
 project = template["project"]

@@ -87,3 +87,11 @@
 - 用户反馈单独试听有声，时间线从头播放无声。核对工程三段旁白和配乐均有实际信号、HTTP 分段读取正常。旧版切镜会暂停所有媒体，在逐帧回调中重新启动独立音频元素。未取得旧版的播放拒绝日志。
 - 新版在用户播放手势中启用 Web Audio，按同一时钟调度旁白及循环配乐，暂停和定位时取消旧调度。超过十分钟的配乐沿用流式播放。新增旁白及配乐电平表和静音提示。未改导出与工程数据。
 - Node 测试 17 项通过，包括切镜、定位和无声场景。Safari 新标签页实播当前 12.5 秒工程，0.4、5.5、8.7 秒读到 -10、-20、-25 dB，结束电平回到底部，Safari 显示音频播放标识。系统录音超时，未验证扬声器实际听感。工程文件前后哈希一致。
+
+## 2026-12-21 · 多引擎配音 HTTP 与 MCP 接口
+
+- 任务树 `~/.agent-hub/worktrees/e8b9050829`，基线 `17c39dd`。新增只读 `GET /api/voices` 和 MCP `list_voices`。保留原 `POST /api/voice` 及 `synthesize_voice`，沿用 `voice` 选择 Piper 超文、小雅或 `qwen3_narrator`、`indextts_narrator`。默认超文、语速 1，范围 0.75–1.5。风格仅发布 `neutral`，预留的 `warm` 待模型确认。新 WAV 元数据附加 `engine`、`voiceId`，不迁移旧素材。
+- 新音色分别检查对应的 `data/tts/<ID>.ready`、可执行的虚拟环境 Python 和可读的 `tts/synthesize.py`。固定命令参数和服务端 WAV 路径，文案只走 stdin。所有引擎共用并发限制，子进程超时分别为 Piper 90 秒、新引擎 600 秒。未就绪、异常退出或格式错误不回退、不登记替代素材。更新根 README、API、MCP 说明及 `tests/live.py` 的工具发现断言。
+- Node v26.0.0 执行 `FRAMEBAY_VERIFY_PIPER="<项目目录>/data/models" node --test tests/*.mjs` 通过 21/21。新增 `tests/voice-api.mjs` 经内存流进入生产 HTTP 解析器和处理器，无端口监听。覆盖发现、同源限制、非法参数、风格拒绝、并发拒绝、两新音色未就绪且不回退、旧 WAV 字节不变与工程文件未生成。
+- 复用 NAS 既有模型，逐字合成「雨停了。先听一听，屋檐还在滴水。别急——等那盏灯亮起来，我们就出发。」初次结果保留在 `data/verify-voice-ojSaID/`。收紧生成文件的 FFprobe 格式限制后复测，结果留在 `data/verify-voice-hPWXFE/data/assets/`。超文默认 6.151383 秒，小雅 1.5 倍速 5.757823 秒，均为 22050 Hz 单声道 PCM s16le。FFmpeg 测得峰值分别为 -3.6、-6.9 dB，未做主观听评。
+- Python 3.14.5 执行 `python3 -B mcp/test_server.py -v` 通过 9/9。真实 stdio 子进程完成初始化、九工具发现和非法参数拒绝，离线核对 GET 路由及 POST 请求体。核对两份 README 工具表、示例参数、Shell 和 Node/Python 语法及差异空白。两新模型未就绪，未验证其实际合成。未执行现役 HTTP 联调、`tests/live.py`、工作站启停、浏览器或渲染。未改前端、`tts/`、NAS 工程或素材，未安装、清理或提交。
