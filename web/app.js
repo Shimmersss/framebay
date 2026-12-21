@@ -1,4 +1,13 @@
-import { sizes, styles, effects, scene, demo, validate } from './project.js'
+import {
+  sizes,
+  styles,
+  effects,
+  scene,
+  demo,
+  validate,
+  attach,
+  fitVoiceBatch,
+} from './project.js'
 import { paint } from './paint.js'
 const $ = (id) => document.getElementById(id),
   icon = (n) => '<i data-lucide="' + n + '"></i>',
@@ -551,27 +560,58 @@ function inspector() {
   }
   icons()
 }
-function attach(s, a) {
-  s.audio = a?.id || ''
-  if (a) s.duration = Math.max(s.duration, Math.ceil(a.duration * 100) / 100)
-}
 async function speak(all) {
   const list = p.scenes
     .map((s, j) => ({ s, j }))
     .filter(({ s, j }) => (all || j === i) && s.narration.trim())
   if (!list.length) return toast('请先填写旁白文案')
-  dialog('本地神经配音', '<p id="speaking"></p>')
+  dialog(
+    '本地神经配音',
+    '<p id="speaking" role="status"></p><ul id="voiceResults" class="hint" hidden></ul>',
+  )
   $('close').disabled = true
   modal.oncancel = (e) => e.preventDefault()
   try {
+    const generated = []
+    let failed
     for (const [k, item] of list.entries()) {
       $('speaking').textContent = '正在合成 ' + (k + 1) + ' / ' + list.length
-      const a = await api('voice', { text: item.s.narration, voice, speed })
-      assets.set(a.id, a)
-      item.audio = a
+      try {
+        const a = await api('voice', { text: item.s.narration, voice, speed })
+        assets.set(a.id, a)
+        generated.push({ j: item.j, audio: a })
+      } catch (e) {
+        failed = { j: item.j, message: '未取得配音合成结果：' + e.message }
+        break
+      }
     }
-    modal.close()
-    change((n) => list.forEach((x) => attach(n.scenes[x.j], x.audio)))
+    const { scenes, skipped } = fitVoiceBatch(p, generated, assets)
+    const attached = generated.length - skipped.length
+    if (attached) change((n) => (n.scenes = scenes))
+    if (!skipped.length && !failed) {
+      modal.close()
+      return
+    }
+    const summary = ['已挂载 ' + attached + ' 个镜头。']
+    if (skipped.length)
+      summary.push(skipped.length + ' 段已生成的配音未挂载，已保留在素材库。')
+    const remaining = list.length - generated.length - (failed ? 1 : 0)
+    if (remaining) summary.push('其后 ' + remaining + ' 个镜头未开始合成。')
+    $('speaking').textContent = summary.join('')
+    const issues = skipped.map(({ j, reason }) => ({
+      j,
+      message: '未挂载：' + reason,
+    }))
+    if (failed) issues.push(failed)
+    const results = $('voiceResults')
+    for (const { j, message } of issues) {
+      const detail = document.createElement('li')
+      const title = p.scenes[j].title.trim()
+      detail.textContent =
+        '第 ' + (j + 1) + ' 镜' + (title ? '「' + title + '」' : '') + ' ' + message
+      results.append(detail)
+    }
+    results.hidden = false
   } catch (e) {
     fail(e)
   } finally {
