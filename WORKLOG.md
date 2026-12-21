@@ -67,3 +67,7 @@
 - 新增 `tests/templates.mjs`，通过内存双向流让 Node HTTP 解析器和实际处理器处理请求，无端口监听。检查模板字段、独立性、24 fps 计划（84、84、96 帧）、GET 响应、Host 限制及写入方法拒绝。扩展 `mcp/test_server.py` 的工具发现、无参 schema、非法参数和 GET 路由检查。`tests/live.py` 发现 8 项，默认调用 7 项，新增模板断言与查询前后工程、素材列表比对，保留原成片流程及沙盒拦截。
 - 离线复核通过。Node v26.0.0 执行 `node --test tests/*.mjs` 通过 11/11，Python 3.14.5 执行 `python3 -B mcp/test_server.py -v` 通过 9/9。将实际 GET 处理结果中的工程传入 MCP 的 PROJECT 校验通过。核对两份 README 工具表及 MCP 示例参数，Node 与 Python 语法检查、改动范围审查和 `git diff --check` 通过。
 - 未运行 `tests/live.py`、启动或重启工作站、访问现役服务、启动浏览器、合成配音或提交渲染。前端加载确认、撤销及导出未实机验证。本轮未改前端、NAS 主目录、数据或证据，未安装、清理、提交或合并。
+
+## 2026-12-21 · 工作站脱离任务进程运行
+- 上轮渲染后健康检查通过，之后服务退出，原日志仅有启动记录，无法确定具体退出信号。将双击启动器改为按需加载当前 GUI 会话的 launchd 服务 local.framebay.studio，正常用户环境可用 --service-only，保留 seatbelt 拦截。无登录自启项。补充 README 中的检查和停止方式，修正 Git 执行位。
+- 在 NAS 主目录验证 plist、脚本语法、实际启动及重复调用。启动命令退出后同一 PID 99413 继续监听回环端口，首页、工程、模板、素材及前端依赖均返回 200。Safari 已打开并显示「远方的回声」三镜时间线，模板入口可用。Node 14 项和 MCP 9 项测试通过，本轮未启动 Chrome 或提交新渲染。

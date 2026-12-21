@@ -23,13 +23,17 @@ done
 
 ### 启动与环境准备（可能写入文件或联网下载）
 
-已有服务直接打开网页即可。需要启动时，在 Finder 双击 [启动工作站.command](启动工作站.command)。若双击无法启动或文件缺少执行权限，可在终端用 Bash 直接读取脚本。服务启动后请保留终端窗口。
+已有服务直接打开网页即可。需要启动时，在 Finder 双击 [启动工作站.command](启动工作站.command)。若双击无法启动或文件缺少执行权限，可在终端用 Bash 直接读取脚本。服务由当前 macOS 登录会话的 launchd 独立托管，启动完成后可关闭终端。不会设置开机自启，重新登录后需要再双击启动。
 
 ```sh
 cd "<项目目录>" && bash '启动工作站.command'
 ```
 
-脚本先探测 `GET /api/project`。成功时仅打开网页，否则检查 HyperFrames 可执行文件与超文模型的 `.ready`，缺任一项会执行 [setup.sh](setup.sh)，随后启动 Node 并等待网页可用。该检查未覆盖小雅或全部依赖。环境齐备时也可在主目录用 `npm start` 只启动服务。
+脚本先检查模板和当前工程接口，已就绪时复用现有服务。端口被占用且接口不可用时会报错，不会强停进程。首次启动检查 HyperFrames 与超文模型，缺少时调用 [setup.sh](setup.sh)。若只启动服务，不打开网页，可执行 `bash 启动工作站.command --service-only`。仅用于正常 macOS 用户会话，调度台沙盒内禁止启动。
+
+- 查看状态可运行 `launchctl print gui/$(id -u)/local.framebay.studio`。日志在 `~/Library/Logs/FrameBay/`。
+- 停止前请确认所有渲染结束且编辑已保存。运行 `launchctl bootout gui/$(id -u)/local.framebay.studio` 后可再次双击启动以加载更新。
+- `npm start` 仅用于前台调试，依赖当前终端。
 
 | 位置 | 内容 |
 | --- | --- |
