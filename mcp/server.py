@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""视频剪辑工作站的本地 MCP stdio 入口，仅依赖 Python 标准库。"""
+
+import http.client
+import json
+import math
+import re
+import sys
+from typing import NamedTuple
+
+
+VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+
+
+def fields(properties, *required):
+    return {"type": "object", "properties": properties, "required": list(required),
+            "additionalProperties": False}
+
+
+def string(description, **constraints):
+    return {"type": "string", "description": description, **constraints}
+
+
+def number(description, minimum, **constraints):
+    return {"type": "number", "description": description, "minimum": minimum, **constraints}
+
+
+# No path separators, escapes, query strings, fragments or dot segments.
+ID = r"[A-Za-z0-9_~-][A-Za-z0-9_.~-]*"
+ASSET_ID = rf"^({ID})?$"
+RATIO = string("画幅", enum=["16:9", "9:16", "1:1"])
+STYLE = string("画面风格", enum=["orbit", "dune", "wave"])
+SCENE = fields({
+    "title": string("标题", maxLength=80),
+    "caption": string("字幕", maxLength=200),
+    "style": STYLE,
+    "effect": string("画面效果", enum=["none", "fade", "zoom", "mono", "warm"]),
+    "duration": number("镜头秒数，须容纳旁白", 0.5, maximum=60),
+    "asset": string("图片或视频素材 ID，可留空", pattern=ASSET_ID),
+    "start": number("视频入点秒数", 0),
+    "volume": number("视频原声音量，默认保留原声", 0, maximum=1),
+    "narration": string("旁白文案，需要合成后填写 audio 才会发声", maxLength=300),
+    "audio": string("旁白音频素材 ID，可留空", pattern=ASSET_ID),
+})
+PROJECT = fields({
+    "name": string("工程名"),
+    "ratio": RATIO,
+    "music": string("背景音乐素材 ID，可留空", pattern=ASSET_ID),
+    "musicVolume": number("背景音乐音量", 0, maximum=1),
+    "scenes": {"type": "array", "description": "按播放顺序排列，合计最多 600 秒",
+               "items": SCENE, "maxItems": 60},
+}, "name", "ratio", "scenes")
+
+
+class Tool(NamedTuple):
+    method: str
+    path: str
+    description: str
+    schema: dict
+
+
+TOOLS = {
+    "list_assets": Tool("GET", "/api/assets", "列出本地素材及其 ID、类型、时长和相对 URL。", fields({})),
+    "get_project": Tool("GET", "/api/project", "读取当前工程。", fields({})),
+    "save_project": Tool("PUT", "/api/project", "用完整工程覆盖当前工程，返回保存结果。", PROJECT),
+    "create_story": Tool("POST", "/api/story", "将文案拆成分镜，返回未保存的工程。", fields({
+        "text": string("按换行或句子拆分的文案", pattern=r"\S"),
+        "style": STYLE,
+        "ratio": RATIO,
+    }, "text")),
+    "synthesize_voice": Tool("POST", "/api/voice", "合成配音，返回音频素材。将其 ID 写入镜头 audio。", fields({
+        "text": string("配音文案", pattern=r"\S"),
+        "voice": string("发音人", enum=["xiao_ya", "chaowen"]),
+        "speed": number("语速倍率", 0.75, maximum=1.5),
+    }, "text")),
+    "submit_render": Tool("POST", "/api/render", "提交完整工程渲染，返回任务 id 和状态。", PROJECT),
+    "get_job": Tool("GET", "/api/jobs/", "查询渲染状态与百分比，完成后返回相对 URL。", fields({
+        "id": string("submit_render 返回的任务 ID", pattern=rf"^{ID}$"),
+    }, "id")),
+}
+
+
+class ToolError(Exception):
+    pass
+
+
+def validate(value, schema, path="arguments"):
+    """Validate the subset of JSON Schema used in TOOLS before any I/O."""
+    kind = schema["type"]
+    if kind == "object":
+        if not isinstance(value, dict):
+            raise ToolError(f"{path} 必须是对象")
+        properties = schema["properties"]
+        for key in schema["required"]:
+            if key not in value:
+                raise ToolError(f"缺少 {path}.{key}")
+        for key, item in value.items():
+            if key not in properties:
+                raise ToolError(f"{path} 不支持字段 {key!r}")
+            validate(item, properties[key], f"{path}.{key}")
+    elif kind == "array":
+        if not isinstance(value, list) or len(value) > schema["maxItems"]:
+            raise ToolError(f"{path} 必须是最多 {schema['maxItems']} 项的数组")
+        for index, item in enumerate(value):
+            validate(item, schema["items"], f"{path}[{index}]")
+    elif kind == "string":
+        if not isinstance(value, str):
+            raise ToolError(f"{path} 必须是字符串")
+        if "maxLength" in schema and len(value) > schema["maxLength"]:
+            raise ToolError(f"{path} 最多 {schema['maxLength']} 字")
+        if "enum" in schema and value not in schema["enum"]:
+            raise ToolError(f"{path} 只接受 {', '.join(schema['enum'])}")
+        if "pattern" in schema:
+            pattern = schema["pattern"]
+            if pattern == r"\S":
+                if not value.strip():
+                    raise ToolError(f"{path} 不能为空白")
+            elif not re.fullmatch(pattern, value):
+                raise ToolError(f"{path} 必须是有效 ID，不能使用路径或 URL")
+    elif kind == "number":
+        if type(value) not in (int, float) or (isinstance(value, float) and not math.isfinite(value)):
+            raise ToolError(f"{path} 必须是有限数字")
+        if value < schema["minimum"]:
+            raise ToolError(f"{path} 不能小于 {schema['minimum']}")
+        if "maximum" in schema and value > schema["maximum"]:
+            raise ToolError(f"{path} 不能大于 {schema['maximum']}")
+    else:
+        raise RuntimeError("Unsupported schema type")
+
+
+def prepare_request(name, arguments):
+    tool = TOOLS[name]
+    validate(arguments, tool.schema)
+    if tool.schema is PROJECT:
+        # API.md leaves the default duration of an omitted field to the workstation.
+        if math.fsum(scene.get("duration", 0) for scene in arguments["scenes"]) > 600:
+            raise ToolError("镜头总时长不能超过 600 秒")
+    path = tool.path
+    if name == "get_job":
+        path += arguments["id"]
+    body = None if tool.method == "GET" else encode(arguments)
+    return tool.method, path, body
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+
+
+def reject_constant(_):
+    raise ValueError("Invalid JSON number")
+
+
+def decode(data):
+    return json.loads(data.decode("utf-8"), parse_constant=reject_constant)
+
+
+def call_api(name, arguments):
+    method, path, body = prepare_request(name, arguments)
+    headers = {"Accept": "application/json"}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    # HTTPConnection connects directly. No proxy discovery, URL opener or retries.
+    connection = http.client.HTTPConnection("127.0.0.1", 47831, timeout=120)
+    try:
+        connection.request(method, path, body, headers)
+        with connection.getresponse() as response:
+            status = response.status
+            if 300 <= status < 400:
+                raise ToolError(f"HTTP {status}，已拒绝重定向")
+            try:
+                result = decode(response.read())
+                if not isinstance(result, dict):
+                    raise ValueError
+                encode(result)  # Check for non-finite numbers and invalid Unicode.
+            except (ValueError, RecursionError) as exc:
+                raise ToolError(f"HTTP {status}，主服务没有返回有效的 JSON 对象") from exc
+            if not 200 <= status < 300:
+                detail = result.get("error")
+                raise ToolError(f"HTTP {status}，{detail if isinstance(detail, str) else '请求失败'}")
+            return result
+    except TimeoutError as exc:
+        raise ToolError("主服务超时，请先核对任务或工程状态再重试") from exc
+    except (OSError, http.client.HTTPException) as exc:
+        raise ToolError("无法与主服务通信，请检查 127.0.0.1:47831") from exc
+    finally:
+        connection.close()
+
+
+def error(request_id, code, message):
+    return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
+
+
+def tool_result(name, arguments, version):
+    try:
+        data = call_api(name, arguments)
+    except ToolError as exc:
+        return {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
+    result = {"isError": False, "content": [{"type": "text", "text": encode(data).decode("utf-8")}]}
+    if version in ("2025-11-25", "2025-06-18"):
+        result["structuredContent"] = data
+    return result
+
+
+class Session:
+    def __init__(self):
+        self.version = None
+        self.ready = False
+
+    def handle(self, message):
+        if self.version == "2025-03-26" and isinstance(message, list) and message:
+            replies = [self.request(item) for item in message]
+            return [reply for reply in replies if reply is not None] or None
+        return self.request(message)
+
+    def request(self, message):
+        if (not isinstance(message, dict) or message.get("jsonrpc") != "2.0"
+                or not isinstance(message.get("method"), str)):
+            return error(None, -32600, "Invalid Request")
+        method = message["method"]
+        params = message.get("params", {})
+        if "id" not in message:
+            if method == "notifications/initialized" and self.version and isinstance(params, dict):
+                self.ready = True
+            return None
+        request_id = message["id"]
+        if type(request_id) not in (int, str):
+            return error(None, -32600, "Invalid request id")
+        if not isinstance(params, dict):
+            return error(request_id, -32602, "Expected params object")
+
+        if method == "initialize":
+            if self.version:
+                return error(request_id, -32600, "Already initialized")
+            version = params.get("protocolVersion")
+            info = params.get("clientInfo")
+            if (not isinstance(version, str) or not isinstance(params.get("capabilities"), dict)
+                    or not isinstance(info, dict) or not isinstance(info.get("name"), str)
+                    or not isinstance(info.get("version"), str)):
+                return error(request_id, -32602, "Expected protocolVersion, capabilities and clientInfo")
+            self.version = version if version in VERSIONS else VERSIONS[0]
+            result = {"protocolVersion": self.version, "capabilities": {"tools": {"listChanged": False}},
+                      "serverInfo": {"name": "video-workstation", "version": "1.0.0"}}
+        elif method == "ping":
+            result = {}
+        elif not self.ready:
+            return error(request_id, -32002, "Complete initialize and notifications/initialized first")
+        elif method == "tools/list":
+            result = {"tools": [
+                {"name": name, "description": tool.description, "inputSchema": tool.schema}
+                for name, tool in TOOLS.items()
+            ]}
+        elif method == "tools/call":
+            name = params.get("name")
+            arguments = params.get("arguments", {})
+            if not isinstance(name, str) or name not in TOOLS:
+                return error(request_id, -32602, "Unknown tool")
+            if not isinstance(arguments, dict):
+                return error(request_id, -32602, "Expected arguments object")
+            result = tool_result(name, arguments, self.version)
+        else:
+            return error(request_id, -32601, "Method not found")
+        return {"jsonrpc": "2.0", "id": request_id, "result": result}
+
+
+def main():
+    session = Session()
+    for line in sys.stdin.buffer:
+        try:
+            message = decode(line)
+            encode(message)  # Reject invalid Unicode before dispatching side effects.
+        except (ValueError, RecursionError):
+            reply = error(None, -32700, "Parse error")
+        else:
+            try:
+                reply = session.handle(message)
+            except Exception as exc:
+                print(f"Internal error ({type(exc).__name__})", file=sys.stderr, flush=True)
+                request_id = message.get("id") if isinstance(message, dict) else None
+                reply = error(request_id, -32603, "Internal error")
+        if reply is not None:
+            sys.stdout.buffer.write(encode(reply) + b"\n")
+            sys.stdout.buffer.flush()
+
+
+if __name__ == "__main__":
+    main()

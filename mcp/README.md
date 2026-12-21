@@ -1,0 +1,60 @@
+# 视频剪辑工作站 MCP
+
+只用 Python 3 标准库，无需安装依赖。主服务未启动时仍能初始化、列工具和校验参数。
+
+## 接入客户端
+
+- **合并后使用**　NAS 挂载后，将 [mcp.json](mcp.json) 中的 `video-workstation` 条目加入本机 MCP 客户端的 `mcpServers` 即可直接使用。入口已设为 `<项目目录>/mcp/server.py`。
+- **审查分支运行**　在当前工作树根目录直接执行 `python3 -I -B mcp/server.py`，无需加载交付配置。进程会等待 stdin 输入，不显示提示符。可用下方的[无主服务检查](#无主服务检查)验证。
+- **迁移部署**　将客户端配置中 `video-workstation.args` 的最后一项替换为新部署目录下 `mcp/server.py` 的绝对路径，保留 `-I` 和 `-B`。如果客户端的 PATH 找不到 `python3`，可将 `command` 改成本机解释器的绝对路径。
+
+客户端应通过 stdio 启动进程。每行收发一个 UTF-8 JSON-RPC 消息，stdout 只输出协议响应，诊断走 stderr，关闭 stdin 即退出。支持协商 `2025-11-25`、`2025-06-18`、`2025-03-26` 和 `2024-11-05`。未知版本回复 `2025-11-25`。协议参考 [MCP 生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、[stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 和 [工具](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)。
+
+所有业务请求都直连 `http://127.0.0.1:47831`。无法配置其他目标，不读取环境代理，不跟随重定向，不接受上传、下载或本地文件路径。仅返回主服务给出的素材及成片元数据。工程和文案会通过 stdio 返回给调用方，请使用可信的本地客户端。
+
+## 工具与参数
+
+`tools/list` 返回完整的 `inputSchema`。以下参数直接放在 `tools/call` 的 `params.arguments` 内，不要再包一层 `project` 或 `body`。业务约定见 [API.md](../API.md)。
+
+| 工具 | 参数 | 作用 |
+| --- | --- | --- |
+| `list_assets` | `{}` | GET /api/assets，列出素材 |
+| `get_project` | `{}` | GET /api/project，读取当前工程 |
+| `create_story` | 必填非空白 `text`，可选 `style` 和 `ratio` | POST /api/story，生成分镜，不自动保存 |
+| `synthesize_voice` | 必填非空白 `text`，可选 `voice` 为 `xiao_ya` 或 `chaowen`，`speed` 为 0.75 至 1.5 | POST /api/voice，生成本地音频素材 |
+| `save_project` | 完整工程 | PUT /api/project，**覆盖保存当前工程** |
+| `submit_render` | 完整工程 | POST /api/render，提交后返回任务 `id` 和 `status` |
+| `get_job` | 必填任务 `id` | GET /api/jobs/{id}，返回 `progress` 和 `status` |
+
+工程必填 `name`、`ratio`、`scenes`。画幅为 `16:9`、`9:16` 或 `1:1`，风格为 `orbit`、`dune` 或 `wave`。最多 60 个镜头，每段 0.5 至 60 秒，总计不超过 600 秒。代理检查已填写的时长之和，省略的 `duration` 由主服务处理。素材和任务 ID 允许 ASCII 字母、数字、下划线、连字符、波浪号及非首位的点。素材 ID 可以留空。不要将素材 `url` 填入 ID 字段。
+
+例如，已初始化的客户端可发送以下请求生成分镜。
+
+```json
+{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"create_story","arguments":{"text":"向光而行。\n看见远方。","style":"orbit","ratio":"16:9"}}}
+```
+
+1. 用 `get_project` 核对现有工程，用 `list_assets` 找到已有素材。将分镜结果中的 `scenes[].asset` 设为图片或视频 ID。
+2. 逐段将 `narration` 作为 `synthesize_voice` 的 `text`，把返回的音频 `id` 写进对应镜头的 `audio`。按音频时长调整 `duration`。单写旁白文字不会发声。
+3. 确认允许覆盖后调用 `save_project`。渲染时将完整工程传给 `submit_render`。以下是一个无素材的示例，调用会实际提交渲染。
+
+```json
+{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"submit_render","arguments":{"name":"轨迹","ratio":"16:9","scenes":[{"title":"向光而行","style":"orbit","duration":4,"effect":"fade"}]}}}
+```
+
+4. 用返回的任务 ID 调用 `get_job`。当状态为 `queued` 或 `running` 时隔几秒再查。进度范围为 0 至 100。`done` 时查看相对地址 `url`，`error` 时查看 `error` 字段。
+
+成功时 `result.content[0].text` 是 JSON 文本。2025 年 6 月及 11 月协议同时返回 `result.structuredContent`。先检查 JSON-RPC 的 `error` 和工具结果的 `isError`。参数校验、HTTP 或连接错误会返回 `isError: true`。服务串行处理请求，套接字超时 120 秒，不自动重试。遇到超时请先核实是否已保存、合成或提交。
+
+## 无主服务检查
+
+在仓库根目录执行 `python3 -B mcp/test_server.py -v`。测试会启动真实子进程收发协议消息，并直接检查七条路由的请求构造及参数边界。没有替身 HTTP 服务，不验证真实业务响应、代理环境或重定向行为。
+
+也可在启动命令的 stdin 依次输入以下四行。应收到初始化、七项工具列表和非法任务 ID 的错误结果，共三条响应。第二行是通知，无响应。
+
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"local-check","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_job","arguments":{"id":"../project"}}}
+```
