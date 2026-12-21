@@ -20,6 +20,7 @@
 | --- | --- | --- |
 | `list_assets` | `{}` | GET /api/assets，列出素材 |
 | `get_project` | `{}` | GET /api/project，读取当前工程 |
+| `list_project_templates` | `{}` | GET /api/templates，只读列出内置模板及完整工程 |
 | `create_story` | 必填非空白 `text`，可选 `style` 和 `ratio` | POST /api/story，生成分镜，不自动保存 |
 | `synthesize_voice` | 必填非空白 `text`，可选 `voice` 为 `xiao_ya` 或 `chaowen`，`speed` 为 0.75 至 1.5 | POST /api/voice，生成本地音频素材 |
 | `save_project` | 完整工程 | PUT /api/project，**覆盖保存当前工程** |
@@ -28,7 +29,15 @@
 
 工程必填 `name`、`ratio`、`scenes`。画幅为 `16:9`、`9:16` 或 `1:1`，风格为 `orbit`、`dune` 或 `wave`。最多 60 个镜头，每段 0.5 至 60 秒，总计不超过 600 秒。代理检查已填写的时长之和，省略的 `duration` 由主服务处理。素材和任务 ID 允许 ASCII 字母、数字、下划线、连字符、波浪号及非首位的点。素材 ID 可以留空。不要将素材 `url` 填入 ID 字段。
 
-例如，已初始化的客户端可发送以下请求生成分镜。
+已初始化的客户端可用以下请求获取动效模板。
+
+```json
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"list_project_templates","arguments":{}}}
+```
+
+从返回的 `templates` 数组中找到 `id` 为 `signal-study` 的条目，取其 `project` 即可在本地编辑，无需导入素材。查询不读写当前工程或素材库。要生成旁白可从下方第 2 步开始。保存前须提示会覆盖当前工程并取得确认。
+
+也可用以下请求从文案生成分镜。
 
 ```json
 {"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"create_story","arguments":{"text":"向光而行。\n看见远方。","style":"orbit","ratio":"16:9"}}}
@@ -48,9 +57,9 @@
 
 ## 无主服务检查
 
-在仓库根目录执行 `python3 -B mcp/test_server.py -v`。测试会启动真实子进程收发协议消息，并直接检查七条路由的请求构造及参数边界。没有替身 HTTP 服务，不验证真实业务响应、代理环境或重定向行为。
+在仓库根目录执行 `python3 -B mcp/test_server.py -v`。测试会启动真实子进程收发协议消息，并直接检查八条路由的请求构造及参数边界。没有替身 HTTP 服务，不验证真实业务响应、代理环境或重定向行为。
 
-也可在启动命令的 stdin 依次输入以下四行。应收到初始化、七项工具列表和非法任务 ID 的错误结果，共三条响应。第二行是通知，无响应。
+也可在启动命令的 stdin 依次输入以下四行。应收到初始化、八项工具列表和非法任务 ID 的错误结果，共三条响应。第二行是通知，无响应。
 
 ```jsonl
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"local-check","version":"1"}}}

@@ -10,13 +10,13 @@ NAS 挂载点为 `<项目目录>`。代码和数据在 NAS，Node、Chrome、FFm
 
 ### 只读检查
 
-从项目根目录运行。前两条测试无需主服务，分别检查分镜、媒体边界与混音计划，以及 MCP 子进程协议、请求构造与参数边界。最后一组命令需要已有服务，正常应各返回 HTTP 200，不打印工程或素材内容。
+从项目根目录运行。前两条测试无需主服务，分别检查模板及其 HTTP 处理、分镜、媒体边界与混音计划，以及 MCP 子进程协议、请求构造与参数边界。最后一组命令需要已有服务，正常应各返回 HTTP 200，不打印工程或素材内容。
 
 ```sh
 node --test tests/*.mjs
 python3 -B mcp/test_server.py -v
 lsof -nP -iTCP:47831 -sTCP:LISTEN
-for endpoint in / /api/project /api/assets; do
+for endpoint in / /api/project /api/assets /api/templates; do
   curl --noproxy '*' -fsS --max-time 5 -o /dev/null -w "$endpoint %{http_code}\n" "http://127.0.0.1:47831$endpoint"
 done
 ```
@@ -39,6 +39,12 @@ cd "<项目目录>" && bash '启动工作站.command'
 | 同一项目下的 `data/` | `project.json` 保存当前工程，缺省显示内置示例。`assets/` 存放导入文件、配音 WAV 和素材元数据，`exports/` 存放按任务 ID 命名的 MP4。整个目录不提交。 |
 
 优先复用现有环境。确需补齐时，在主目录执行 `npm run setup` 会在本机运行目录执行 npm 安装，回写根目录锁文件，并从 [sherpa-onnx 模型发布页](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) 下载缺少就绪标记的模型。系统程序需预先具备。预计超过 1 GB 时先查空间并规划清理，清理须经明确确认。
+
+## 无素材动效模板
+
+「信号之间 · 动效模板」是可编辑的 16:9 工程，全长 11 秒。暖调烘托沙丘电台的暮色（3.5 秒），推进跟随频谱中的脉冲（3.5 秒），星环在收到回信时淡出（4 秒）。三镜均由工作站绘制，含标题、字幕和旁白文案，无需导入素材。下方的 [HyperFrames 片头](#复用-hyperframes会渲染并导入)仍可单独制作和导入。
+
+网页和 AI 都通过 `GET /api/templates` 只读获取模板。**确认加载将替换当前工程并自动保存。** 如需保留原工程，请先下载工程 JSON。加载后可用「撤销」恢复，或编辑三镜后按下节第 3 至 5 步配音、导出。模板默认无声。
 
 ## 文案成片与配音验收（会改工程、增加素材和产物）
 
@@ -65,6 +71,7 @@ cd "<项目目录>" && bash '启动工作站.command'
 | 工具 | 参数 | 结果与写入范围 |
 | --- | --- | --- |
 | `get_project` | `{}` | 只读当前工程 |
+| `list_project_templates` | `{}` | 只读模板列表，取 `id` 为 `signal-study` 的 `project` 即可编辑，无需素材 |
 | `list_assets` | `{}` | 只读素材 ID、类型、时长等 |
 | `create_story` | `text`，可选 `style`、`ratio` | 返回分镜工程，不保存。网页的「生成并替换时间线」另有自动保存步骤 |
 | `synthesize_voice` | `text`，可选 `voice`、`speed` | 写入新音频素材，返回其 ID |
@@ -80,7 +87,7 @@ MCP 不提供文件上传，导入请用网页或 `node import.mjs 文件路径`
 
 [tests/live.py](tests/live.py) 仅适用于原演示环境。在运行服务的同一项目根目录执行 `python3 -B tests/live.py`，需当前工程名为「远方的回声」且已有配乐，素材库已有「信号之间.mp4」和「远方的回声.mp4」。仅有仓库样片无法满足这些条件。
 
-脚本发现 7 项工具，默认调用其中 6 项，实际新增超文配音和 8 秒成片，比较前后工程，并用 ffprobe 检查 H.264、AAC 和时长。只有明确允许重写当前工程时才使用 `python3 -B tests/live.py --save-identical`，该选项还会用读取的内容执行一次 `save_project`。避免与网页编辑并行运行。
+脚本发现 8 项工具，默认调用其中 7 项。先检查模板内容及读取前后的工程和素材列表，再按原样片流程新增超文配音和 8 秒成片，比较前后工程，并用 ffprobe 检查 H.264、AAC 和时长。只有明确允许重写当前工程时才使用 `python3 -B tests/live.py --save-identical`，该选项还会用读取的内容执行一次 `save_project`。避免与网页编辑并行运行。
 
 ## 复用 HyperFrames（会渲染并导入）
 

@@ -56,3 +56,11 @@
 - 对原 `data/exports/ab9b2913-d5d2-46b1-beda-0d5da7355bdf.mp4` 只读核验。FFprobe 显示 H.264、1280 × 720、24 fps、192 帧及 AAC，两流均 8 秒。指定 `exported MP4` 测试在此旧片上失败，108–112 帧匹配 96、96、97、99、99，共 56/84，复现旧问题。新输出尚未验证。
 - 前后两次读取 NAS 文件，`data/project.json` SHA-256 均为 `8b7d80d535c411cc075fb7d1540fc839dd51da970e26dd228bbb323fe743a6b0`。11 个证据文件、20 个素材及元数据文件、3 个原导出文件的路径和内容哈希均未变。旧 8 秒样片 SHA-256 为 `dea966210d2fa15d9233e59e0d17b25ddf50c0b68c3d7b915ba9e7ee4a12321c`。
 - 用户 DiagnosticReports 前后均无 FrameBay 归属的崩溃报告。两次列表均只有 `Google Chrome-2026-12-21-` 开头的 `172839.ips`、`172849.ips`、`173853.ips`、`173937.ips` 四份 Chrome 报告，均归属 `com.dispatchdesk.hub`，负责进程 node 48610。
+
+## 2026-12-21 · 无素材动效模板的 HTTP 与 MCP 接口
+
+- 工作树 `~/.agent-hub/worktrees/ed23a6cf1d`，基线 `3cf8684`。在 `templates.mjs` 复用 `scene` 和空素材表下的 `validate`，每次生成独立的 `signal-study`「信号之间 · 动效模板」。画幅 16:9，沙丘电台（暖调 3.5 秒）、穿过夜空（推进 3.5 秒）、回信（淡入淡出 4 秒）各有标题、字幕、旁白文案。未引用素材、配音或配乐，未引入脚本执行入口。
+- `server.mjs` 新增同源只读 `GET /api/templates`，响应只来自模板定义。直接运行入口保留工作目录设置、数据目录初始化、素材扫描与回环监听，导入模块可离线检查实际 HTTP 处理器。MCP 新增无参 `list_project_templates`，复用固定的 `127.0.0.1:47831` 代理，保留原七项工具。更新 API、根 README 和 MCP README，保留既有七工具实测记录和独立 HyperFrames 入口。
+- 新增 `tests/templates.mjs`，通过内存双向流让 Node HTTP 解析器和实际处理器处理请求，无端口监听。检查模板字段、独立性、24 fps 计划（84、84、96 帧）、GET 响应、Host 限制及写入方法拒绝。扩展 `mcp/test_server.py` 的工具发现、无参 schema、非法参数和 GET 路由检查。`tests/live.py` 发现 8 项，默认调用 7 项，新增模板断言与查询前后工程、素材列表比对，保留原成片流程及沙盒拦截。
+- 离线复核通过。Node v26.0.0 执行 `node --test tests/*.mjs` 通过 11/11，Python 3.14.5 执行 `python3 -B mcp/test_server.py -v` 通过 9/9。将实际 GET 处理结果中的工程传入 MCP 的 PROJECT 校验通过。核对两份 README 工具表及 MCP 示例参数，Node 与 Python 语法检查、改动范围审查和 `git diff --check` 通过。
+- 未运行 `tests/live.py`、启动或重启工作站、访问现役服务、启动浏览器、合成配音或提交渲染。前端加载确认、撤销及导出未实机验证。本轮未改前端、NAS 主目录、数据或证据，未安装、清理、提交或合并。

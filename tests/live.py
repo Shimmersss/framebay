@@ -38,10 +38,21 @@ rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
 rpc("notifications/initialized", {})
 tools = [t["name"] for t in rpc("tools/list", {})["tools"]]
 print(tools)
-assert len(tools) == 7
+assert len(tools) == 8 and set(tools) == {
+    "list_assets", "get_project", "list_project_templates", "save_project",
+    "create_story", "synthesize_voice", "submit_render", "get_job",
+}
 assets = call("list_assets")["assets"]
 current = call("get_project")
 assert current["name"] == "远方的回声" and current["music"]
+template = call("list_project_templates")["templates"][0]
+assert template["id"] == "signal-study" and template["name"] == "信号之间 · 动效模板"
+project = template["project"]
+assert project["ratio"] == "16:9" and project["music"] == ""
+assert [s["style"] for s in project["scenes"]] == ["dune", "wave", "orbit"]
+assert all(s["asset"] == s["audio"] == "" and s["narration"].strip() for s in project["scenes"])
+assert call("get_project") == current
+assert call("list_assets")["assets"] == assets
 if "--save-identical" in sys.argv:
     assert call("save_project", **current) == current
 p = call("create_story", text="信号之间。\n回声|从远方传来。")

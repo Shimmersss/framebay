@@ -8,12 +8,7 @@ import { extname, join } from 'node:path'
 import { runtime } from './runtime.mjs'
 import { render } from './render.mjs'
 import { validate, demo, story, str, num, check } from './web/project.js'
-process.chdir(
-  new URL('.', import.meta.url).pathname
-    .split('/')
-    .map(decodeURIComponent)
-    .join('/'),
-)
+import { listProjectTemplates } from './templates.mjs'
 const port = 47831,
   host = '127.0.0.1:' + port,
   origin = 'http://' + host
@@ -41,22 +36,11 @@ const types = {
   '.css': 'text/css',
   '.json': 'application/json',
 }
-for (const dir of ['data/assets', 'data/exports'])
-  fs.mkdirSync(dir, { recursive: true })
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 function save(file, value) {
   fs.writeFileSync(file + '.next', JSON.stringify(value, null, 2))
   fs.renameSync(file + '.next', file)
 }
-for (const f of fs.readdirSync('data/assets'))
-  if (/^[a-f0-9-]+\.json$/.test(f)) {
-    const a = read('data/assets/' + f)
-    if (
-      a.file === 'data/assets/' + a.id + extname(a.file) &&
-      fs.existsSync(a.file)
-    )
-      assets.set(a.id, a)
-  }
 function serve(req, res, file) {
   const size = fs.statSync(file).size
   let start = 0,
@@ -198,7 +182,7 @@ async function body(req) {
   }
   return JSON.parse(Buffer.concat(buf))
 }
-const server = http.createServer(async (req, res) => {
+export const server = http.createServer(async (req, res) => {
   const json = (v, status = 200) => {
     res.writeHead(status, {
       'Content-Type': 'application/json; charset=utf-8',
@@ -221,6 +205,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, origin),
       path = url.pathname,
       key = req.method + ' ' + path
+    if (key === 'GET /api/templates') return json(listProjectTemplates())
     if (key === 'GET /api/project')
       return json(fs.existsSync(projectFile) ? read(projectFile) : demo)
     if (key === 'PUT /api/project') {
@@ -286,4 +271,18 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) json({ error: e.message }, 400)
   }
 })
-server.listen(port, '127.0.0.1', () => console.log('FrameBay ' + origin))
+if (import.meta.main) {
+  process.chdir(import.meta.dirname)
+  for (const dir of ['data/assets', 'data/exports'])
+    fs.mkdirSync(dir, { recursive: true })
+  for (const f of fs.readdirSync('data/assets'))
+    if (/^[a-f0-9-]+\.json$/.test(f)) {
+      const a = read('data/assets/' + f)
+      if (
+        a.file === 'data/assets/' + a.id + extname(a.file) &&
+        fs.existsSync(a.file)
+      )
+        assets.set(a.id, a)
+    }
+  server.listen(port, '127.0.0.1', () => console.log('FrameBay ' + origin))
+}

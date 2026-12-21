@@ -51,10 +51,13 @@ class StdioTests(unittest.TestCase):
         init, listing = self.exchange(initialize("2025-06-18"), INITIALIZED, request(1, "tools/list"))
         self.assertEqual(init["result"]["protocolVersion"], "2025-06-18")
         tools = listing["result"]["tools"]
-        self.assertEqual(len(tools), 7)
+        self.assertEqual(len(tools), 8)
         schemas = {tool["name"]: tool["inputSchema"] for tool in tools}
         self.assertEqual(set(schemas), {"list_assets", "get_project", "save_project", "create_story",
-                                        "synthesize_voice", "submit_render", "get_job"})
+                                        "synthesize_voice", "submit_render", "get_job", "list_project_templates"})
+        self.assertEqual(schemas["list_project_templates"], {
+            "type": "object", "properties": {}, "required": [], "additionalProperties": False,
+        })
         for schema in schemas.values():
             self.assertEqual(schema["type"], "object")
             self.assertFalse(schema["additionalProperties"])
@@ -90,6 +93,7 @@ class StdioTests(unittest.TestCase):
         cases = [
             ("list_assets", {"url": "http://example.invalid"}, "url"),
             ("get_project", {"path": "/tmp/file"}, "path"),
+            ("list_project_templates", {"id": "signal-study"}, "id"),
             ("save_project", {"name": "测试", "ratio": "16:9"}, "scenes"),
             ("create_story", {"text": "第一句。", "style": "bad"}, "style"),
             ("synthesize_voice", {"text": "测试", "speed": True}, "speed"),
@@ -115,6 +119,7 @@ class RequestTests(unittest.TestCase):
         cases = [
             ("list_assets", {}, "GET", "/api/assets"),
             ("get_project", {}, "GET", "/api/project"),
+            ("list_project_templates", {}, "GET", "/api/templates"),
             ("save_project", project, "PUT", "/api/project"),
             ("create_story", {"text": "一\n二", "style": "wave", "ratio": "9:16"}, "POST", "/api/story"),
             ("synthesize_voice", {"text": "一", "voice": "chaowen", "speed": 0.75}, "POST", "/api/voice"),

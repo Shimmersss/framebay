@@ -62,6 +62,8 @@ class Tool(NamedTuple):
 TOOLS = {
     "list_assets": Tool("GET", "/api/assets", "列出本地素材及其 ID、类型、时长和相对 URL。", fields({})),
     "get_project": Tool("GET", "/api/project", "读取当前工程。", fields({})),
+    "list_project_templates": Tool("GET", "/api/templates",
+                                   "只读列出内置动效模板及完整 project，无需素材，不会替换当前工程。", fields({})),
     "save_project": Tool("PUT", "/api/project", "用完整工程覆盖当前工程，返回保存结果。", PROJECT),
     "create_story": Tool("POST", "/api/story", "将文案拆成分镜，返回未保存的工程。", fields({
         "text": string("按换行或句子拆分的文案", pattern=r"\S"),
