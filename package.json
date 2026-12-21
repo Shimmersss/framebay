@@ -1,0 +1,17 @@
+{
+  "name": "framebay",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.mjs",
+    "setup": "bash setup.sh",
+    "test": "node --test tests/*.mjs"
+  },
+  "dependencies": {
+    "hyperframes": "0.10.58",
+    "puppeteer-core": "25.10.0",
+    "sherpa-onnx-node": "2.0.4",
+    "lucide": "0.468.0"
+  }
+}

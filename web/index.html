@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>FrameBay · 视频工作站</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/lucide.js"></script>
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong class="brand"
+        ><svg width="30" height="30" viewBox="0 0 32 32" fill="currentColor">
+          <path d="M2 4h30l-6 8H14L2 28zm14 11h10L16 28H6z" /></svg
+        >FrameBay</strong
+      >
+      <button id="files" title="工程菜单">
+        <i data-lucide="folder-open"></i><span id="projectName"></span
+        ><i data-lucide="chevron-down"></i>
+      </button>
+      <small id="saved"></small>
+      <div class="grow"></div>
+      <button id="undo" title="撤销 ⌘Z"><i data-lucide="undo-2"></i></button
+      ><button id="redo" title="重做"><i data-lucide="redo-2"></i></button>
+      <b class="divider"></b
+      ><button id="story" class="soft">
+        <i data-lucide="sparkles"></i>文案成片
+      </button>
+      <button class="primary" id="export">
+        <i data-lucide="arrow-up-from-line"></i>导出 MP4
+      </button>
+    </header>
+    <main>
+      <aside class="library">
+        <div class="head">
+          <b>素材库</b
+          ><button class="soft" id="upload">
+            <i data-lucide="plus"></i>导入
+          </button>
+        </div>
+        <input
+          type="file"
+          hidden
+          multiple
+          id="file"
+          accept="video/mp4,video/webm,video/quicktime,audio/*,image/png,image/jpeg,image/webp"
+        />
+        <div class="scroll">
+          <h4>动态场景</h4>
+          <div id="styles" class="grid"></div>
+          <h4>我的素材 <small id="assetCount"></small></h4>
+          <div class="tabs" id="filter">
+            <button class="on">全部</button><button>画面</button
+            ><button>音频</button>
+          </div>
+          <div id="assets" class="grid"></div>
+          <button id="drop">
+            <i data-lucide="upload-cloud"></i>拖入视频、图片或音频
+          </button>
+        </div>
+      </aside>
+      <section class="monitor">
+        <div class="head">
+          <b>预览</b>
+          <div class="grow"></div>
+          <small>24 FPS</small>
+          <select id="ratio" aria-label="画面比例">
+            <option>16:9</option>
+            <option>9:16</option>
+            <option>1:1</option>
+          </select>
+        </div>
+        <div class="viewport"><canvas id="preview"></canvas></div>
+        <div class="transport">
+          <div><span id="now">00:00.0</span> / <span id="end"></span></div>
+          <div class="row">
+            <button id="prev" title="上一镜">
+              <i data-lucide="skip-back"></i></button
+            ><button id="play" title="播放 / 暂停 · 空格"></button
+            ><button id="next" title="下一镜">
+              <i data-lucide="skip-forward"></i>
+            </button>
+          </div>
+          <div class="row">
+            <button id="mute" title="预览静音"></button
+            ><button id="full" title="全屏">
+              <i data-lucide="maximize"></i>
+            </button>
+          </div>
+        </div>
+      </section>
+      <aside class="props">
+        <div class="head"><b id="sceneLabel"></b><small id="type"></small></div>
+        <div id="tabs" class="tabs">
+          <button class="on">镜头</button><button>AI 配音</button
+          ><button>混音</button>
+        </div>
+        <div class="scroll" id="inspect"></div>
+      </aside>
+    </main>
+    <section class="edit">
+      <div class="head">
+        <b>时间线</b><small id="count"></small><b class="divider"></b>
+        <button id="cut" title="在播放头分割">
+          <i data-lucide="scissors"></i>分割
+        </button>
+        <button id="copy" title="复制镜头">
+          <i data-lucide="copy-plus"></i>
+        </button>
+        <button id="delete" title="删除镜头">
+          <i data-lucide="trash-2"></i>
+        </button>
+        <button id="add" title="添加镜头">
+          <i data-lucide="plus"></i>添加
+        </button>
+        <div class="grow"></div>
+        <button id="fit" title="适应时间线"><i data-lucide="scan"></i></button>
+        <i data-lucide="minus"></i
+        ><input
+          id="zoom"
+          type="range"
+          min="1"
+          max="8"
+          step=".25"
+          value="1"
+          aria-label="时间线缩放"
+        /><i data-lucide="plus"></i>
+      </div>
+      <div class="tracks">
+        <div class="labels">
+          <div></div>
+          <div><i data-lucide="film"></i>画面</div>
+          <div><i data-lucide="mic"></i>配音</div>
+          <div><i data-lucide="music-2"></i>音乐</div>
+        </div>
+        <div id="scroller">
+          <div id="timeline">
+            <div id="ruler"></div>
+            <div id="clips"></div>
+            <div id="voices"></div>
+            <div id="music"></div>
+            <div id="cursor"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <dialog id="modal"></dialog>
+    <div role="status" id="toast"></div>
+  </body>
+</html>
