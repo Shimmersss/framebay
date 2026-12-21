@@ -2,6 +2,30 @@
 ## 2026-12-21 · 初始化
 核对 NAS 空目录和调度台允许根目录，创建「视频剪辑」项目。对比 HyperFrames、Remotion、OpenCut、Editly 与 edge-tts，选用本地代码动效、FFmpeg 和离线中文语音。确定 HTTP 工程协议，检查本机 FFmpeg 编码能力与 Chrome。
 
+### 调度台 Chrome 崩溃排查与长期防护
+
+- 复核 4 份 DiagnosticReports 中的 Chrome 159.0.8154.113 报告（macOS 27.0 ARM64）。均属 com.dispatchdesk.hub [28834]，负责进程为 node [48610]。主线程在 HIServices 的 TransformProcessType → _RegisterApplication → abort 路径上收到 SIGABRT。用户截图与最后一份报告一致，Chrome PID 4361 的父进程 4352 已退出，启动到崩溃仅 69.3 ms。下表时间为北京时间（+0800）。
+
+| 启动时间 | 报告采集时间 | Chrome PID | 工作树 | 同时发生的临时 Puppeteer 操作 |
+| --- | --- | --- | --- | --- |
+| 17:28:37.9885 | 17:28:38.0904 | 75904 | 627a902d10 | 直接加载 puppeteer-core 验证片头，Target closed |
+| 17:28:49.1679 | 17:28:49.2302 | 76577 | 627a902d10 | 改参数再探测版本，Target closed |
+| 17:38:51.6179 | 17:38:51.6897 | 2357 | 38a403d10b | 通过 runtime.mjs 探测版本，Failed to launch |
+| 17:39:36.6867 | 17:39:36.7560 | 4361 | 38a403d10b | 改用 pipe 和 dumpio 再探测，Target closed |
+
+- 四条命令均在项目沙盒中以 headless 启动，命令时间领先进程启动 0.13–0.18 秒，均未指定用户目录。前两条曾使用 --no-sandbox 和 --single-process，后两条未用，栈相同。Puppeteer 默认创建独立临时目录，片头工作树留有 1 个、系统临时目录留有 2 个空目录，创建时间依次对应第 1、3、4 次。保留原状。两次沙盒外审批均未发起成功。
+- 四次均有直接启动命令与报错相互印证，未见日常浏览器、HyperFrames CLI、Playwright 或主服务触发这四次的证据。项目 Playwright 控制台日志仅见 favicon 404，已有 evidence/mcp-live.txt 记录另一次主服务渲染成功。主服务每个任务调用一次 launch，MCP 不自动重试。ps 和系统日志查询被沙盒拒绝，审批请求失败，无法核对实时父子进程或确定 macOS 中止注册的底层原因。不能据此归因所有用户弹窗。
+- AGENTS.md 禁止调度台沙盒直接或间接启动浏览器、禁用沙盒和反复重试。优先离线检查，获准后仅复用沙盒外正常 macOS 会话中已运行的工作站进行无浏览器只读检查。本次实测 CODEX_SANDBOX=seatbelt 且 CODEX_SANDBOX_NETWORK_DISABLED=1。后者仅描述网络限制，不单独作为浏览器拦截依据。CODEX_SANDBOX=seatbelt 时，runtime.mjs 在加载 puppeteer-core 前拒绝，hyperframes.sh 和片头示例在 CLI 前退出。未改正常主服务、MCP 业务接口和逐帧代码。仓库检查不能拦截自行 createRequire、外部 CLI 或直接调用已有服务，须同步执行项目规则。
+- 复审后恢复正常工作站原命令 `python3 -B tests/live.py [--save-identical]`，无需新增参数。沙盒内 tests/live.py 在创建 MCP 子进程前退出，启动工作站.command 在 curl、open、安装和启动服务前退出。未改变执行位。
+- 在真实 seatbelt 环境仅执行上述两个脚本及 hyperframes.sh 的原始前置检查代码。启动器、HyperFrames 脚本、联调无参数和带 --save-identical 共 4 个分支均按预期以状态 1 拒绝。对照 HEAD，启动器和联调脚本在检查之后的代码逐字一致，未运行正常启动或渲染流程。
+- 当前真实 seatbelt 环境执行 node --test tests/core.mjs（4 项，含依赖加载拦截）和 python3 -B mcp/test_server.py -v（9 项离线检查）通过。审查入口顺序、参数和改动范围，执行 Node、Bash、Python 语法检查与 git diff --check。未执行浏览器 CLI、实机联调、渲染请求或服务操作。继续暂停，由主脑协调后续单次复核。
+
+## 2026-12-21 · 成片逐帧采样修复
+- 任务工作树 `38a403d10b` 基于 `03edb2c`。旧导出第二镜头切点为第 108 帧，连续五帧匹配源帧 `96、96、97、99、99`，后段只有 56 个不同源帧。旧代码将时间轴采样点直接传给 Chrome，24 fps 的采样点重合于源帧边界，容易受定位精度影响。
+- 主脑复核后撤回初版 `render.mjs` 的 FFprobe 探测与参数变更。现役服务已加载原模块，随后每个导出新开页面，通过 `no-store` 的静态路由读取 `capture.js`。新版保持 `openMedia(a)`、`drawFrame(s,t)`，只在视频定位时取 24 fps 输出帧区间的中点，尾部按镜头和媒体终点收窄。Canvas 仍用原 `t` 绘制。同一时间轴上的源帧选择由浏览器决定，未对源视频假定帧率。普通帧区间比旧采样时刻晚约 20.8 ms，非对齐入点和 VFR 的采样画面可能随之变化。
+- `npm test` 验证第二镜头 84 个采样时刻均落在源帧 96–179 对应区间，并覆盖非对齐入点、镜头尾部和媒体尾部。此前对旧 MP4 运行 `FRAMEBAY_VERIFY_EXPORT=路径 node --test --test-name-pattern='exported MP4' tests/video-frames.mjs`，复现五帧错配与 56/84。初版 VFR 测试衍生文件保留在任务树的忽略目录 `data/verify-frames-*`。
+- 独立调查 `/root/chrome_incident` 确认，17:38:51 和 17:39:36 的两次沙盒 Puppeteer 诊断分别启动 Chrome PID `2357`、`4361`，均在 macOS 应用注册时收到 `SIGABRT` 并退出。两次之间的提权请求在审批阶段被拒绝，回环端口监听返回 `EPERM`。收到暂停指令后只做无浏览器检查。现役可热载性已按源码核对，浏览器实际定位、新成片和 A/V 输出待主脑批准后单次复核。使用隔离回环及既有视频、旁白和配乐，导出后用上述指令验收第二镜头 84 帧全量匹配，并用 FFprobe 检查 192 帧、24 fps 及 8 秒音视频。
+
 ## 本地工作站和首轮审查
 - 批量配音逐镜复用工程校验，跳过超出视频尾端、单镜 60 秒或全片 600 秒限制的挂载，按镜号和标题提示原因，保留生成的音频及原配音。成功项合并为一次撤销。通过 Node 回归，并用隔离目录中的 FFmpeg 视频和超文离线模型实测混合批次。按用户要求暂停浏览器验证，本轮未做 UI 端到端测试。
 - 实现本地 HTTP 服务、浏览器时间线、代码动效、中文离线配音、音轨混合、24 fps 导出、HyperFrames 和素材导入入口。依赖放在本机 FrameBay 目录，模型留在 NAS 的 data/models。
@@ -22,3 +46,13 @@
 - `03edb2c` 将 `启动工作站.command` 记录为 `100644`，仓库设置为 `core.filemode=false`。仅在本工作树对该文件执行 `chmod u+x`，权限从 `0600` 变为 `0700`。README 补充终端备用入口 `bash '启动工作站.command'`。
 - `test -x`、脚本和 README 四段命令的 `bash -n` 检查均通过。用 `cmp` 确认脚本与 HEAD 逐字节相同，HEAD、索引和工作树的 blob 均为 `f6e167761ac4b5659f8e5d5bb6448e594c00e40d`。未运行启动脚本或重启服务。
 - `git -c core.filemode=true diff --summary` 显示工作树模式变化 `100644 => 100755`。沙盒拒绝创建 NAS 上关联工作树的 `.git/worktrees/ceabcd9d1b/index.lock`，沙盒外审批请求未能发起。`git diff --cached --summary` 为空，索引仍为 `100644`。交付前需在该工作树有索引写权限的环境执行 `git update-index --chmod=+x -- '启动工作站.command'`，再核对暂存的模式变化和 blob。
+
+## 2026-12-21 · 防护与逐帧修复集成
+
+- 在 `9ff42a3` 上合并基于 `03edb2c` 的两组工作树改动。Chrome 防护来自 `7df33ef8dc`（续单 `d366f1217d`），成片采样和新增的 `tests/video-frames.mjs` 来自 `38a403d10b`（续单 `fb1384d368`）。手工合并根工作记录，保留批量配音、交接和执行位记录。
+- 比对 10 个非根日志文件与来源逐字节一致，核对两段新增记录与原有章节。无浏览器 `npm test` 通过 8/8，含沙盒拦截、84 个采样时刻和批量配音。MCP `python3 -B mcp/test_server.py -v` 通过 9/9。Node、Bash、Python 语法及差异空白检查通过。
+- 本任务树 `dispatchdesk/7ac46eefb5` 与 NAS `main` 起点均为 `9ff42a3e083231d47bd19329e4dd7681ddd4527c`，来源树均为 `03edb2cacfea0e28feb47c7d47b61cf824e4b117`。执行 `git add` 时 NAS 的 `.git/worktrees/7ac46eefb5/index.lock` 创建失败，退出 128，`Operation not permitted`。提权请求返回 `Rejected("approval request failed")`。未暂存、提交或合入，NAS main 仍干净。集成树保留 10 项修改和未跟踪的逐帧测试。
+- `lsof` 确认 Node 87209 在 NAS 项目目录监听 `127.0.0.1:47831`。GET `/capture.js` 返回 curl 7、HTTP 000，提权请求亦为 `Rejected("approval request failed")`。NAS 磁盘脚本 SHA-256 为 `9f9afb1f260436d671c2ce7ba9fa39d9e8e5362d934282306f8b611e8dcf013c`，集成树为 `f2460db5a48c9cc6e3523f738da0f3e184307818cd472a271c87aba40b06263d`。未确认现役脚本已更新，未 POST，无新任务 ID、路径或轮询结果。
+- 对原 `data/exports/ab9b2913-d5d2-46b1-beda-0d5da7355bdf.mp4` 只读核验。FFprobe 显示 H.264、1280 × 720、24 fps、192 帧及 AAC，两流均 8 秒。指定 `exported MP4` 测试在此旧片上失败，108–112 帧匹配 96、96、97、99、99，共 56/84，复现旧问题。新输出尚未验证。
+- 前后两次读取 NAS 文件，`data/project.json` SHA-256 均为 `8b7d80d535c411cc075fb7d1540fc839dd51da970e26dd228bbb323fe743a6b0`。11 个证据文件、20 个素材及元数据文件、3 个原导出文件的路径和内容哈希均未变。旧 8 秒样片 SHA-256 为 `dea966210d2fa15d9233e59e0d17b25ddf50c0b68c3d7b915ba9e7ee4a12321c`。
+- 用户 DiagnosticReports 前后均无 FrameBay 归属的崩溃报告。两次列表均只有 `Google Chrome-2026-12-21-` 开头的 `172839.ips`、`172849.ips`、`173853.ips`、`173937.ips` 四份 Chrome 报告，均归属 `com.dispatchdesk.hub`，负责进程 node 48610。

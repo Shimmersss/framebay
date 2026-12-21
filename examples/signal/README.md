@@ -4,10 +4,11 @@
 
 ## 从项目根目录渲染
 
-使用工作站已有的 HyperFrames CLI 0.10.58、Chrome 和 FFmpeg。命令将 MP4 写入项目的 `data/`。
+使用工作站已有的 HyperFrames CLI 0.10.58、Chrome 和 FFmpeg。命令将 MP4 写入项目的 `data/`。自动化验证须由主脑协调，禁止在 macOS Codex 沙盒内启动浏览器或失败后重试。
 
 ```sh
 (
+  if [ "${CODEX_SANDBOX:-}" = seatbelt ]; then echo '已阻止沙盒内渲染' >&2; exit 1; fi
   export HYPERFRAMES_NO_TELEMETRY=1 HYPERFRAMES_NO_UPDATE_CHECK=1
   export HYPERFRAMES_BROWSER_PATH="${CHROME_PATH:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
   hf="${FRAME_RUNTIME:-$HOME/Library/Application Support/FrameBay}/node_modules/.bin/hyperframes"

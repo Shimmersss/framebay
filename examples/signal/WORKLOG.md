@@ -8,3 +8,7 @@
 - CLI 检查在本目录自动生成了 `.hyperframes/` 下的状态文件，按本次任务约束保留。供合并的文件是 `index.html`、`README.md` 和本工作记录。
 - 本机 Chrome 在沙盒内启动后退出，Puppeteer 报 `Target.setDiscoverTargets: Target closed`。沙盒外执行的审批请求未能发起，浏览器逐帧、倒退一致性和性能验证待主目录实测。失败的启动留下一个空的 Chrome 临时目录，按本次任务约束保留。
 - MP4 渲染和页面联调由用户在主目录执行。本次没有生成视频或截图文件。
+
+## 2026-12-21 · 自动化止损
+
+- 片头示例命令在 macOS Codex 沙盒内提前退出。仅做 Bash 语法检查，未执行 CLI 或启动浏览器。临时 Puppeteer 探测与崩溃时间对照见根目录 WORKLOG.md。
