@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>信号之间</title>
+  <style>
+    html, body {
+      margin: 0;
+      background: #05090c;
+    }
+
+    #signal {
+      position: relative;
+      width: 1280px;
+      height: 720px;
+      overflow: hidden;
+      isolation: isolate;
+    }
+
+    .plate, .vignette, .blackout {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .plate {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .vignette {
+      background: radial-gradient(ellipse at 59% 47%, transparent 38%, #04070a99 100%);
+    }
+
+    .blackout {
+      background: #05090c;
+    }
+
+    #signal-title {
+      position: absolute;
+      left: 133px;
+      top: 310px;
+      width: 370px;
+      height: 88px;
+      margin: 0;
+    }
+
+    #signal-title svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .accessible-title {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <main id="signal" data-composition-id="signal" data-start="0" data-duration="5"
+    data-width="1280" data-height="720" data-fps="30">
+    <svg class="plate" viewBox="0 0 1280 720" aria-hidden="true" data-layout-ignore>
+      <defs>
+        <linearGradient id="ground" x2="1" y2="1">
+          <stop stop-color="#080c10"/>
+          <stop offset=".57" stop-color="#101d21"/>
+          <stop offset="1" stop-color="#060b10"/>
+        </linearGradient>
+        <radialGradient id="air">
+          <stop stop-color="#416b6d" stop-opacity=".53"/>
+          <stop offset=".56" stop-color="#26444a" stop-opacity=".27"/>
+          <stop offset="1" stop-color="#162e37" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="ember">
+          <stop stop-color="#a95631" stop-opacity=".37"/>
+          <stop offset=".54" stop-color="#6e3a26" stop-opacity=".15"/>
+          <stop offset="1" stop-color="#632b19" stop-opacity="0"/>
+        </radialGradient>
+        <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+          <path d="M0 32V0H32" fill="none" stroke="#a5c9c9" stroke-opacity=".14"/>
+          <path d="M0 4V0H4" fill="none" stroke="#a5c9c9" stroke-opacity=".34"/>
+        </pattern>
+        <pattern id="grain" width="37" height="29" patternUnits="userSpaceOnUse">
+          <path d="M2 5h1m11 7h1m15-7h1m-8 18h1M4 21h1m29-5h1m-23 9h1m8-22h1"
+            stroke="#e3e9d9" stroke-opacity=".12"/>
+          <path d="M7 8h1m26 17h1m-11-9h1m-17 9h1m8-6h1m-3-17h1"
+            stroke="#000" stroke-opacity=".7"/>
+        </pattern>
+        <radialGradient id="grid-fade">
+          <stop stop-color="#fff"/>
+          <stop offset=".63" stop-color="#fff" stop-opacity=".54"/>
+          <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+        </radialGradient>
+        <mask id="grid-mask" maskUnits="userSpaceOnUse" mask-type="alpha">
+          <ellipse cx="826" cy="351" rx="578" ry="324" fill="url(#grid-fade)"/>
+        </mask>
+        <linearGradient id="rings" x1="626" y1="517" x2="1066" y2="137" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#794c39" stop-opacity=".32"/>
+          <stop offset=".39" stop-color="#54928f" stop-opacity=".32"/>
+          <stop offset=".72" stop-color="#83b6ae" stop-opacity=".82"/>
+          <stop offset="1" stop-color="#456b70" stop-opacity=".18"/>
+        </linearGradient>
+        <linearGradient id="warm-face" x1="648" y1="497" x2="1145" y2="242" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#38211d" stop-opacity=".22"/>
+          <stop offset=".23" stop-color="#c07752" stop-opacity=".73"/>
+          <stop offset=".49" stop-color="#5e3128" stop-opacity=".63"/>
+          <stop offset=".72" stop-color="#cf8c60" stop-opacity=".82"/>
+          <stop offset="1" stop-color="#3e2927" stop-opacity=".14"/>
+        </linearGradient>
+        <linearGradient id="warm-edge" x1="604" y1="490" x2="1164" y2="295" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#8d5138" stop-opacity="0"/>
+          <stop offset=".22" stop-color="#e19b71"/>
+          <stop offset=".45" stop-color="#b46948" stop-opacity=".55"/>
+          <stop offset=".71" stop-color="#ffc39a"/>
+          <stop offset="1" stop-color="#a85e41" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="cool-face" x1="576" y1="349" x2="1121" y2="239" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#153d43" stop-opacity=".12"/>
+          <stop offset=".29" stop-color="#598f8d" stop-opacity=".84"/>
+          <stop offset=".55" stop-color="#163a40" stop-opacity=".91"/>
+          <stop offset=".82" stop-color="#82c6bc" stop-opacity=".83"/>
+          <stop offset="1" stop-color="#163b46" stop-opacity=".12"/>
+        </linearGradient>
+        <linearGradient id="cool-edge" x1="555" y1="309" x2="1124" y2="312" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#799b95" stop-opacity="0"/>
+          <stop offset=".28" stop-color="#a7e4d4"/>
+          <stop offset=".58" stop-color="#69b1ad" stop-opacity=".94"/>
+          <stop offset=".81" stop-color="#d3ffea"/>
+          <stop offset="1" stop-color="#619990" stop-opacity=".06"/>
+        </linearGradient>
+        <linearGradient id="carrier-ink" x1="157" y1="419" x2="1103" y2="260" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#efab72" stop-opacity=".24"/>
+          <stop offset=".52" stop-color="#b58364" stop-opacity=".57"/>
+          <stop offset=".8" stop-color="#c2eed7"/>
+          <stop offset="1" stop-color="#7aa69a" stop-opacity="0"/>
+        </linearGradient>
+        <radialGradient id="flare">
+          <stop stop-color="#fff5c7" stop-opacity=".82"/>
+          <stop offset=".22" stop-color="#fac389" stop-opacity=".33"/>
+          <stop offset="1" stop-color="#d68254" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="reveal-edge">
+          <stop offset=".92" stop-color="#fff"/>
+          <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+        </linearGradient>
+        <mask id="warm-reveal" maskUnits="userSpaceOnUse" mask-type="alpha">
+          <rect id="warm-window" x="575" y="140" width="650" height="465" fill="url(#reveal-edge)"/>
+        </mask>
+        <mask id="cool-reveal" maskUnits="userSpaceOnUse" mask-type="alpha">
+          <rect id="cool-window" x="540" y="140" width="690" height="465" fill="url(#reveal-edge)"/>
+        </mask>
+      </defs>
+
+      <rect width="1280" height="720" fill="url(#ground)"/>
+      <ellipse id="signal-air" cx="883" cy="330" rx="456" ry="328" fill="url(#air)"/>
+      <ellipse id="signal-ember" cx="941" cy="480" rx="362" ry="222" fill="url(#ember)"/>
+      <rect width="1280" height="720" fill="url(#grid)" mask="url(#grid-mask)"/>
+
+      <g id="signal-dial" fill="none">
+        <g stroke="url(#rings)">
+          <circle cx="866" cy="357" r="225" stroke-dasharray="1 6" stroke-width="4"/>
+          <circle cx="866" cy="357" r="207"/>
+          <circle cx="866" cy="357" r="176" stroke-opacity=".52"/>
+          <circle cx="866" cy="357" r="113" stroke-dasharray="2 6" stroke-opacity=".58"/>
+          <circle cx="866" cy="357" r="238" pathLength="1000" stroke-dasharray="200 87 38 157 116 115 32 255"/>
+          <path d="M629 357h34m406 0h34M866 119v31m0 414v32M719 210l19 19m256 256 19 19
+                   M719 504l19-19m256-256 19-19"/>
+          <path d="M576 357h50m478 0h57M866 108v-19m0 517v20" stroke-dasharray="2 5"/>
+        </g>
+        <path d="M810 157a207 207 0 0 1 207 58M1004 511a207 207 0 0 1-142 53"
+          stroke="#ade2d4" stroke-opacity=".53"/>
+        <path d="M666 411a207 207 0 0 0 158 149" stroke="#bb7957" stroke-opacity=".64"/>
+        <g fill="#a0c9bb" opacity=".8">
+          <circle cx="866" cy="132" r="2"/>
+          <circle cx="1017" cy="215" r="2.2"/>
+          <circle cx="1104" cy="357" r="2"/>
+          <circle cx="788" cy="515" r="2"/>
+        </g>
+      </g>
+
+      <g id="signal-ribbons">
+        <g id="signal-warm" mask="url(#warm-reveal)">
+          <path d="M592 484C703 550 772 451 843 360C923 257 1008 209 1169 281
+                   C1017 235 951 290 876 392C795 503 719 567 592 484Z" fill="url(#warm-face)"/>
+          <g fill="none" stroke="url(#warm-edge)">
+            <path d="M592 484C703 550 772 451 843 360C923 257 1008 209 1169 281" stroke-width="1.6"/>
+            <path d="M592 484C719 567 795 503 876 392C951 290 1017 235 1169 281" stroke-opacity=".63"/>
+            <path d="M592 484C712 554 780 473 851 370C928 267 1010 222 1169 281
+                     M592 484C715 560 783 486 861 380C938 277 1013 229 1169 281" stroke-opacity=".44"/>
+          </g>
+        </g>
+        <g id="signal-cool" mask="url(#cool-reveal)">
+          <path d="M550 318C699 222 783 287 855 361C935 445 1036 406 1139 212
+                   C1058 438 937 478 842 400C749 324 678 260 550 318Z" fill="url(#cool-face)"/>
+          <g fill="none" stroke="url(#cool-edge)">
+            <path d="M550 318C699 222 783 287 855 361C935 445 1036 406 1139 212" stroke-width="2"/>
+            <path d="M550 318C678 260 749 324 842 400C937 478 1058 438 1139 212" stroke-opacity=".7"/>
+            <path d="M550 318C692 232 774 295 852 372C938 452 1040 415 1139 212
+                     M550 318C688 244 762 305 849 383C940 462 1047 423 1139 212
+                     M550 318C682 251 754 315 845 392C939 472 1053 433 1139 212" stroke-opacity=".43"/>
+          </g>
+        </g>
+      </g>
+
+      <path id="signal-carrier" d="M135 430H454C592 430 632 363 734 363H838Q865 363 890 346L1104 237"
+        fill="none" stroke="url(#carrier-ink)" stroke-width="1.35" stroke-dasharray="100 101"
+        stroke-dashoffset="100" pathLength="100"/>
+      <g id="signal-pulse">
+        <ellipse rx="68" ry="23" fill="url(#flare)"/>
+        <path d="M-22 0H22M0-8V8" stroke="#ffd5a6" stroke-opacity=".59"/>
+        <circle r="2.1" fill="#fff4cb"/>
+      </g>
+
+      <g id="signal-lock" transform="translate(866 357)">
+        <circle r="49" fill="url(#flare)" opacity=".85"/>
+        <path d="M-24 0H-10M10 0H24M0-24v14m0 20v14" stroke="#f1d1a6" stroke-opacity=".64"/>
+        <path d="M0-7 7 0 0 7-7 0Z" fill="none" stroke="#f6d1ab"/>
+        <circle r="2.5" fill="#fff2d0"/>
+      </g>
+      <g id="signal-rule">
+        <path d="M135 430h103m10 0h22m10 0h3" stroke="#dba26d"/>
+        <path d="M135 430h32" stroke="#f1c899" stroke-width="2.5"/>
+        <path d="M135 432h364" stroke="#b6a995" stroke-opacity=".19"/>
+      </g>
+
+      <rect width="1280" height="720" fill="url(#grain)" opacity=".42"/>
+    </svg>
+
+    <div class="vignette" aria-hidden="true"></div>
+    <h1 id="signal-title" data-layout-ignore>
+      <span class="accessible-title">信号之间</span>
+      <svg viewBox="0 0 398 95" aria-hidden="true">
+        <defs>
+          <linearGradient id="title-ink" x2="0" y2="1">
+            <stop stop-color="#fff7e4"/>
+            <stop offset=".64" stop-color="#ede8d5"/>
+            <stop offset="1" stop-color="#c7c7b9"/>
+          </linearGradient>
+        </defs>
+        <g fill="none" stroke="url(#title-ink)" stroke-linejoin="round" stroke-linecap="square" stroke-width="5.5">
+          <!-- 信 -->
+          <g class="signal-glyph">
+            <path d="M25 11C20 26 13 37 4 48M18 34V84M53 10l9 9"/>
+            <path d="M31 28h57M37 41h45M37 53h45" stroke-width="3.5"/>
+            <path d="M38 66h42v17H38z"/>
+          </g>
+          <!-- 号 -->
+          <g transform="translate(102 0)">
+            <g class="signal-glyph">
+              <path d="M20 14h49v21H20zM6 47h78"/>
+              <path d="M35 48l-7 15h45l-4 13q-3 9-11 9H47"/>
+            </g>
+          </g>
+          <!-- 之 -->
+          <g transform="translate(204 0)">
+            <g class="signal-glyph">
+              <path d="M39 12l12 10M15 34h58Q58 56 23 72"/>
+              <path d="M7 83q12-15 24-11c15 5 23 9 39 9h14"/>
+            </g>
+          </g>
+          <!-- 间 -->
+          <g transform="translate(306 0)">
+            <g class="signal-glyph">
+              <path d="M14 11l11 11M12 30v55M35 16h45v62q0 6-7 6h-8"/>
+              <path d="M30 35h32v34H30zM31 52h30" stroke-width="4.5"/>
+            </g>
+          </g>
+        </g>
+      </svg>
+    </h1>
+    <div id="signal-blackout" class="blackout" aria-hidden="true"></div>
+  </main>
+
+  <script>
+    (() => {
+      const select = (id) => document.getElementById(id);
+      const duration = Number(select("signal").dataset.duration);
+      const air = select("signal-air");
+      const ember = select("signal-ember");
+      const dial = select("signal-dial");
+      const ribbons = select("signal-ribbons");
+      const warmWindow = select("warm-window");
+      const coolWindow = select("cool-window");
+      const carrier = select("signal-carrier");
+      const carrierLength = carrier.getTotalLength();
+      const pulse = select("signal-pulse");
+      const lock = select("signal-lock");
+      const rule = select("signal-rule");
+      const glyphs = document.querySelectorAll(".signal-glyph");
+      const blackout = select("signal-blackout");
+
+      const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
+      const progress = (time, start, end) => clamp((time - start) / (end - start));
+      const ease = (value) => value * value * (3 - 2 * value);
+      const fade = (time, start, end) => ease(progress(time, start, end));
+      const opacity = (element, value) => { element.style.opacity = value; };
+      let currentTime = 0;
+
+      function seek(seconds) {
+        currentTime = clamp(Number.isFinite(seconds) ? seconds : 0, 0, duration);
+        const t = currentTime;
+
+        // Acquisition: the pulse draws the carrier before the two bands meet.
+        const travel = fade(t, 0.13, 1.71);
+        const point = carrier.getPointAtLength(carrierLength * travel);
+        carrier.style.strokeDashoffset = 100 * (1 - travel);
+        opacity(carrier, 0.68 - 0.34 * fade(t, 1.55, 2.2));
+        pulse.setAttribute("transform", `translate(${point.x} ${point.y})`);
+        opacity(pulse, fade(t, 0.16, 0.35) * (1 - fade(t, 1.46, 1.79)));
+
+        opacity(air, 0.38 + 0.62 * fade(t, 0.24, 2.1));
+        opacity(ember, 0.22 + 0.66 * fade(t, 0.55, 2.15));
+        opacity(dial, fade(t, 0.28, 1.77));
+        dial.setAttribute("transform", `rotate(${-13 + 17 * fade(t, 0.15, 4.65)} 866 357)`);
+        warmWindow.setAttribute("width", 650 * fade(t, 0.54, 1.77));
+        coolWindow.setAttribute("width", 690 * fade(t, 0.8, 1.93));
+
+        // Lock: a restrained drift keeps the metal and glass alive under the title hold.
+        const drift = fade(t, 1.62, 4.75);
+        ribbons.setAttribute("transform", `translate(${8 * drift} ${-6 * drift})`);
+        const lockIn = fade(t, 1.25, 1.48);
+        opacity(lock, lockIn * (0.43 + 0.57 * (1 - fade(t, 1.48, 1.97))));
+        glyphs.forEach((glyph, index) => {
+          const start = 1.29 + index * 0.126;
+          const rise = 1 - (1 - progress(t, start, start + 0.52)) ** 3;
+          opacity(glyph, fade(t, start, start + 0.35));
+          glyph.setAttribute("transform", `translate(0 ${13 * (1 - rise)})`);
+        });
+        opacity(rule, fade(t, 1.31, 1.94));
+
+        // The outgoing fade lands before the final 30 fps frame.
+        opacity(blackout, 1 - fade(t, 0.02, 0.46) + fade(t, 4.28, 4.93));
+        return timeline;
+      }
+
+      const timeline = {
+        duration: () => duration,
+        totalDuration: () => duration,
+        pause: () => timeline,
+        seek,
+        time: (seconds) => seconds === undefined ? currentTime : seek(seconds),
+        totalTime: (seconds) => seconds === undefined ? currentTime : seek(seconds),
+      };
+      seek(0);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["signal"] = timeline;
+    })();
+  </script>
+</body>
+</html>
