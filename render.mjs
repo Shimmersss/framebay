@@ -137,6 +137,9 @@ export async function render(p, assets, origin, file, job) {
         stderr = e.message
         return 1
       })
+    result.then(() => {
+      if (!enc.stdin.destroyed) enc.stdin.destroy()
+    })
     for (const [i, s] of p.scenes.entries()) {
       await page.evaluate((a) => window.openMedia(a), assets.get(s.asset))
       for (let j = 0; j < counts[i]; j++) {
@@ -147,7 +150,15 @@ export async function render(p, assets, origin, file, job) {
         )
         if (ended || enc.stdin.destroyed) throw Error(stderr || '编码进程中断')
         if (!enc.stdin.write(Buffer.from(data, 'base64')))
-          await Promise.race([once(enc.stdin, 'drain'), result])
+          await new Promise((resolve) => {
+            function resume() {
+              enc.stdin.off('drain', resume)
+              enc.stdin.off('close', resume)
+              resolve()
+            }
+            enc.stdin.once('drain', resume)
+            enc.stdin.once('close', resume)
+          })
         job.progress = Math.floor((++done / frame) * 99)
       }
     }

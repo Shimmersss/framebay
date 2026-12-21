@@ -139,11 +139,11 @@ export function story({ text, style, ratio = '16:9' }) {
   check(lines.length && lines.length <= 60, '请提供 1 至 60 句文案')
   return validate(
     {
-      name: lines[0].slice(0, 18),
+      name: lines[0].split(/[|｜]/)[0].trim().slice(0, 18) || '新分镜',
       ratio,
       scenes: lines.map((v, i) => {
         check(v.length <= 200, '单句最多 200 字，请换行分段')
-        const [title, ...rest] = v.split('|')
+        const [title, ...rest] = v.split(/[|｜]/).map((part) => part.trim())
         return scene({
           title: rest.length
             ? title

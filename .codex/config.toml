@@ -1,0 +1,3 @@
+[mcp_servers.video-workstation]
+command = "python3"
+args = ["-I", "-B", "<项目目录>/mcp/server.py"]

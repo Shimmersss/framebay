@@ -1,0 +1,3 @@
+['list_assets', 'get_project', 'save_project', 'create_story', 'synthesize_voice', 'submit_render', 'get_job']
+{'id': 'ab9b2913-d5d2-46b1-beda-0d5da7355bdf', 'status': 'done', 'progress': 100, 'url': '/exports/ab9b2913-d5d2-46b1-beda-0d5da7355bdf.mp4'}
+{'programs': [], 'stream_groups': [], 'streams': [{'codec_name': 'h264', 'width': 1280, 'height': 720, 'duration': '8.000000', 'nb_frames': '192', 'side_data_list': [{}]}, {'codec_name': 'aac', 'duration': '8.000000', 'nb_frames': '376'}]}

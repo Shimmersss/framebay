@@ -42,11 +42,14 @@ function fail(err) {
   if (modal.open) $('notice').textContent = err.message
   else toast(err.message)
 }
-async function api(path, data, method = data ? 'POST' : 'GET') {
+async function api(path, data, method = data ? 'POST' : 'GET', headers = {}) {
   const res = await fetch('/api/' + path, {
     method,
     body: data instanceof File ? data : JSON.stringify(data),
-    headers: data instanceof File ? {} : { 'Content-Type': 'application/json' },
+    headers:
+      data instanceof File
+        ? {}
+        : { 'Content-Type': 'application/json', ...headers },
   })
   const out = await res.json()
   if (!res.ok) throw Error(out.error)
@@ -61,11 +64,17 @@ function save() {
   queue = queue
     .then(async () => {
       if (snapshot !== saved) {
-        const latest = await api('project')
-        if (JSON.stringify(latest) !== saved)
-          throw Error('工程已在别处更新，请先备份当前 JSON，再载入最新工程')
+        const digest = await crypto.subtle.digest(
+          'SHA-256',
+          new TextEncoder().encode(saved),
+        )
+        const tag = Array.from(new Uint8Array(digest), (v) =>
+          v.toString(16).padStart(2, '0'),
+        ).join('')
         saved = JSON.stringify(
-          await api('project', JSON.parse(snapshot), 'PUT'),
+          await api('project', JSON.parse(snapshot), 'PUT', {
+            'If-Match': '"' + tag + '"',
+          }),
         )
       }
       $('saved').textContent = '已保存'
@@ -423,9 +432,17 @@ function inspector() {
       const input = $(key)
       input.onchange = () =>
         change(
-          (n, x) =>
-            (x[key] =
-              input.type === 'number' ? input.valueAsNumber : input.value),
+          (n, x) => {
+            x[key] = input.type === 'number' ? input.valueAsNumber : input.value
+            if (
+              key === 'start' &&
+              a?.kind === 'video' &&
+              x.start + x.duration > a.duration
+            ) {
+              x.duration = Math.round((a.duration - x.start) * 1000) / 1000
+              $('duration').value = x.duration
+            }
+          },
           i,
           false,
           true,
@@ -435,7 +452,7 @@ function inspector() {
           stop()
           paint(
             canvas,
-            { ...s, [key]: input.value },
+            { ...current(), [key]: input.value },
             t - offset(i),
             media(s.asset),
           )
@@ -451,9 +468,9 @@ function inspector() {
       )
   } else if (tab === 1) {
     area.innerHTML =
-      '<label>旁白文案</label><textarea id="narration" rows="3" maxlength="300">' +
+      '<label for="narration">旁白文案</label><textarea id="narration" rows="3" maxlength="300">' +
       esc(s.narration) +
-      '</textarea><div class="row"><section><label>本地音色</label><select id="voice">' +
+      '</textarea><div class="row"><section><label for="voice">本地音色</label><select id="voice">' +
       options({ chaowen: '超文', xiao_ya: '小雅' }, voice) +
       '</select></section><section>' +
       field(
@@ -465,17 +482,32 @@ function inspector() {
       ) +
       '</section></div><p class="hint">小雅训练数据限非商业用途。修改文案或音色后请重新生成。</p><button class="primary wide" id="speak">' +
       icon('mic') +
-      '生成本镜配音</button><button class="soft wide" id="batch">为全部文案生成配音</button><label>配音轨</label><select id="audio">' +
+      '生成本镜配音</button><button class="soft wide" id="batch">为全部文案生成配音</button><label for="audio">配音轨</label><select id="audio">' +
       options(audioOptions(), s.audio) +
       '</select>' +
       (s.audio
-        ? '<audio controls src="' + assets.get(s.audio).url + '"></audio>'
+        ? '<div id="audition"><audio controls src="' +
+          assets.get(s.audio).url +
+          '"></audio><button class="wide soft" id="match">匹配配音时长 · ' +
+          assets.get(s.audio).duration.toFixed(2) +
+          ' 秒</button></div>'
         : '')
+    if (s.audio)
+      $('match').onclick = () =>
+        change(
+          (n, x) =>
+            (x.duration = Math.max(
+              0.5,
+              Math.ceil(assets.get(x.audio).duration * 100) / 100,
+            )),
+        )
     $('narration').onchange = (e) =>
       change(
         (n, x) => {
           x.narration = e.target.value
           x.audio = ''
+          $('audio').value = ''
+          if ($('audition')) $('audition').hidden = true
         },
         i,
         false,
@@ -736,7 +768,7 @@ $('story').onclick = () => {
     '文案成片',
     '<p class="hint">按换行或句末标点拆分镜头，自动匹配时长和动态场景。用「标题 | 旁白」指定字幕和配音文案。生成后可撤销。</p><textarea id="script" rows="7" placeholder="日出 | 第一束光穿过云层。&#10;远行 | 新一天的旅程开始了。"></textarea><label>动态场景</label><select id="preset">' +
       options({ '': '轮换场景', ...styles }, '') +
-      '</select><button class="primary wide" id="generate">生成并替换时间线</button>',
+      '</select><label for="dub">同步生成旁白</label><select id="dub"><option value="">只生成分镜</option><option value="chaowen">超文 · 中文</option><option value="xiao_ya">小雅 · 训练数据限非商用</option></select><button class="primary wide" id="generate">生成并替换时间线</button>',
   )
   $('generate').onclick = async () => {
     try {
@@ -745,9 +777,12 @@ $('story').onclick = () => {
         style: $('preset').value || undefined,
         ratio: p.ratio,
       })
+      const dub = $('dub').value
+      if (dub) voice = dub
       replace(draft)
       tab = 1
       inspector()
+      if (dub) await speak(true)
     } catch (e) {
       fail(e)
     }

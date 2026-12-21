@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, createHash } from 'node:crypto'
 import { extname, join } from 'node:path'
 import { runtime } from './runtime.mjs'
 import { render } from './render.mjs'
@@ -83,9 +83,9 @@ function serve(req, res, file) {
     'Content-Length': end - start + 1,
   })
   if (req.method === 'HEAD') return res.end()
-  fs.createReadStream(file, { start, end })
-    .on('error', () => res.destroy())
-    .pipe(res)
+  const stream = fs.createReadStream(file, { start, end })
+  res.on('close', () => stream.destroy())
+  stream.on('error', () => res.destroy()).pipe(res)
 }
 async function register(id, file, name) {
   const kind = formats[extname(file)].split('/')[0]
@@ -225,6 +225,18 @@ const server = http.createServer(async (req, res) => {
       return json(fs.existsSync(projectFile) ? read(projectFile) : demo)
     if (key === 'PUT /api/project') {
       const p = validate(await body(req), assets)
+      const tag = req.headers['if-match']
+      if (tag) {
+        const previous = fs.existsSync(projectFile) ? read(projectFile) : demo
+        const hash = createHash('sha256')
+          .update(JSON.stringify(previous))
+          .digest('hex')
+        if (tag !== '"' + hash + '"')
+          return json(
+            { error: '工程已在别处更新，请先备份当前 JSON，再载入最新工程' },
+            412,
+          )
+      }
       save(projectFile, p)
       return json(p)
     }
