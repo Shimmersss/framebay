@@ -130,6 +130,26 @@ export function validate(p, assets) {
     musicVolume: num(p.musicVolume ?? 0.18, 0, 1),
   }
 }
+export function attach(s, a) {
+  s.audio = a?.id || ''
+  if (a) s.duration = Math.max(s.duration, Math.ceil(a.duration * 100) / 100)
+}
+export function fitVoiceBatch(p, generated, assets) {
+  let scenes = p.scenes
+  const skipped = []
+  for (const { j, audio } of generated) {
+    const candidate = scenes.slice()
+    candidate[j] = { ...scenes[j] }
+    attach(candidate[j], audio)
+    try {
+      validate({ ...p, scenes: candidate }, assets)
+      scenes = candidate
+    } catch (e) {
+      skipped.push({ j, reason: e.message })
+    }
+  }
+  return { scenes, skipped }
+}
 export function story({ text, style, ratio = '16:9' }) {
   const lines = str(text, 4800)
     .trim()
