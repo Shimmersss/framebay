@@ -22,12 +22,25 @@
 | `get_project` | `{}` | GET /api/project，读取当前工程 |
 | `list_project_templates` | `{}` | GET /api/templates，只读列出内置模板及完整工程 |
 | `create_story` | 必填非空白 `text`，可选 `style` 和 `ratio` | POST /api/story，生成分镜，不自动保存 |
-| `synthesize_voice` | 必填非空白 `text`，可选 `voice` 为 `xiao_ya` 或 `chaowen`，`speed` 为 0.75 至 1.5 | POST /api/voice，生成本地音频素材 |
+| `list_voices` | `{}` | GET /api/voices，只读列出音色、引擎、就绪状态和风格 |
+| `synthesize_voice` | 必填非空白 `text`，最多 300 字，可选 `voice`、`style` 和 `speed`（0.75 至 1.5） | POST /api/voice，生成本地音频素材 |
 | `save_project` | 完整工程 | PUT /api/project，**覆盖保存当前工程** |
 | `submit_render` | 完整工程 | POST /api/render，提交后返回任务 `id` 和 `status` |
 | `get_job` | 必填任务 `id` | GET /api/jobs/{id}，返回 `progress` 和 `status` |
 
 工程必填 `name`、`ratio`、`scenes`。画幅为 `16:9`、`9:16` 或 `1:1`，风格为 `orbit`、`dune` 或 `wave`。最多 60 个镜头，每段 0.5 至 60 秒，总计不超过 600 秒。代理检查已填写的时长之和，省略的 `duration` 由主服务处理。素材和任务 ID 允许 ASCII 字母、数字、下划线、连字符、波浪号及非首位的点。素材 ID 可以留空。不要将素材 `url` 填入 ID 字段。
+
+配音前用已初始化的客户端查询音色。
+
+```json
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"list_voices","arguments":{}}}
+```
+
+从 `voices` 中选择 `available:true` 的条目，将其 `id` 传给 `voice`。Piper 可选 `chaowen`（默认）或 `xiao_ya`。Qwen3 的 `qwen3_narrator` 和 IndexTTS 的 `indextts_narrator` 尚未就绪。风格参数预留 `neutral|warm`，只能选该音色 `styles` 中的值，当前仅支持默认的 `neutral`。未就绪或不支持的选择会报错，不自动切换。以下调用会新增配音素材，默认语速为 1，不保存工程。
+
+```json
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"synthesize_voice","arguments":{"text":"雨停了。先听一听，屋檐还在滴水。别急——等那盏灯亮起来，我们就出发。","voice":"chaowen","style":"neutral","speed":1}}}
+```
 
 已初始化的客户端可用以下请求获取动效模板。
 
@@ -53,13 +66,13 @@
 
 4. 用返回的任务 ID 调用 `get_job`。当状态为 `queued` 或 `running` 时隔几秒再查。进度范围为 0 至 100。`done` 时查看相对地址 `url`，`error` 时查看 `error` 字段。
 
-成功时 `result.content[0].text` 是 JSON 文本。2025 年 6 月及 11 月协议同时返回 `result.structuredContent`。先检查 JSON-RPC 的 `error` 和工具结果的 `isError`。参数校验、HTTP 或连接错误会返回 `isError: true`。服务串行处理请求，套接字超时 120 秒，不自动重试。遇到超时请先核实是否已保存、合成或提交。
+成功时 `result.content[0].text` 是 JSON 文本。2025 年 6 月及 11 月协议同时返回 `result.structuredContent`。先检查 JSON-RPC 的 `error` 和工具结果的 `isError`。参数校验、HTTP 或连接错误会返回 `isError: true`。服务串行处理请求，配音套接字超时 660 秒，其他请求 120 秒，不自动重试。遇到超时请先核实是否已保存、合成或提交。
 
 ## 无主服务检查
 
-在仓库根目录执行 `python3 -B mcp/test_server.py -v`。测试会启动真实子进程收发协议消息，并直接检查八条路由的请求构造及参数边界。没有替身 HTTP 服务，不验证真实业务响应、代理环境或重定向行为。
+在仓库根目录执行 `python3 -B mcp/test_server.py -v`。测试会启动真实子进程收发协议消息，并直接检查九条路由的请求构造及参数边界。没有替身 HTTP 服务，不验证真实业务响应、代理环境或重定向行为。
 
-也可在启动命令的 stdin 依次输入以下四行。应收到初始化、八项工具列表和非法任务 ID 的错误结果，共三条响应。第二行是通知，无响应。
+也可在启动命令的 stdin 依次输入以下四行。应收到初始化、九项工具列表和非法任务 ID 的错误结果，共三条响应。第二行是通知，无响应。
 
 ```jsonl
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"local-check","version":"1"}}}

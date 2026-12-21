@@ -70,10 +70,13 @@ TOOLS = {
         "style": STYLE,
         "ratio": RATIO,
     }, "text")),
+    "list_voices": Tool("GET", "/api/voices", "只读列出本地音色 ID、引擎、就绪状态及支持的风格。", fields({})),
     "synthesize_voice": Tool("POST", "/api/voice", "合成配音，返回音频素材。将其 ID 写入镜头 audio。", fields({
-        "text": string("配音文案", pattern=r"\S"),
-        "voice": string("发音人", enum=["xiao_ya", "chaowen"]),
-        "speed": number("语速倍率", 0.75, maximum=1.5),
+        "text": string("配音文案", pattern=r"\S", maxLength=300),
+        "voice": string("按 list_voices 选择已就绪的音色 ID，同时指定引擎", default="chaowen",
+                        enum=["chaowen", "xiao_ya", "qwen3_narrator", "indextts_narrator"]),
+        "style": string("仅用该音色 styles 中的风格", default="neutral", enum=["neutral", "warm"]),
+        "speed": number("语速倍率", 0.75, maximum=1.5, default=1),
     }, "text")),
     "submit_render": Tool("POST", "/api/render", "提交完整工程渲染，返回任务 id 和状态。", PROJECT),
     "get_job": Tool("GET", "/api/jobs/", "查询渲染状态与百分比，完成后返回相对 URL。", fields({
@@ -162,7 +165,9 @@ def call_api(name, arguments):
     if body is not None:
         headers["Content-Type"] = "application/json"
     # HTTPConnection connects directly. No proxy discovery, URL opener or retries.
-    connection = http.client.HTTPConnection("127.0.0.1", 47831, timeout=120)
+    # Allow the local model timeout plus media probing and registration.
+    timeout = 660 if name == "synthesize_voice" else 120
+    connection = http.client.HTTPConnection("127.0.0.1", 47831, timeout=timeout)
     try:
         connection.request(method, path, body, headers)
         with connection.getresponse() as response:
@@ -248,7 +253,8 @@ class Session:
             return error(request_id, -32002, "Complete initialize and notifications/initialized first")
         elif method == "tools/list":
             result = {"tools": [
-                {"name": name, "description": tool.description, "inputSchema": tool.schema}
+                {"name": name, "description": tool.description, "inputSchema": tool.schema,
+                 **({"annotations": {"readOnlyHint": True}} if tool.method == "GET" else {})}
                 for name, tool in TOOLS.items()
             ]}
         elif method == "tools/call":

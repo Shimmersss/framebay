@@ -51,13 +51,17 @@ class StdioTests(unittest.TestCase):
         init, listing = self.exchange(initialize("2025-06-18"), INITIALIZED, request(1, "tools/list"))
         self.assertEqual(init["result"]["protocolVersion"], "2025-06-18")
         tools = listing["result"]["tools"]
-        self.assertEqual(len(tools), 8)
+        self.assertEqual(len(tools), 9)
         schemas = {tool["name"]: tool["inputSchema"] for tool in tools}
         self.assertEqual(set(schemas), {"list_assets", "get_project", "save_project", "create_story",
-                                        "synthesize_voice", "submit_render", "get_job", "list_project_templates"})
+                                        "synthesize_voice", "submit_render", "get_job", "list_project_templates",
+                                        "list_voices"})
         self.assertEqual(schemas["list_project_templates"], {
             "type": "object", "properties": {}, "required": [], "additionalProperties": False,
         })
+        self.assertEqual(schemas["list_voices"], schemas["list_project_templates"])
+        discovery = next(t for t in tools if t["name"] == "list_voices")
+        self.assertTrue(discovery["annotations"]["readOnlyHint"])
         for schema in schemas.values():
             self.assertEqual(schema["type"], "object")
             self.assertFalse(schema["additionalProperties"])
@@ -71,7 +75,16 @@ class StdioTests(unittest.TestCase):
             "title", "caption", "style", "effect", "duration", "asset",
             "start", "volume", "narration", "audio",
         })
-        self.assertEqual(schemas["synthesize_voice"]["properties"]["speed"]["maximum"], 1.5)
+        voice = schemas["synthesize_voice"]
+        self.assertEqual(voice["required"], ["text"])
+        params = voice["properties"]
+        self.assertEqual(params["text"]["maxLength"], 300)
+        self.assertEqual(params["speed"]["maximum"], 1.5)
+        self.assertEqual(params["voice"]["default"], "chaowen")
+        self.assertEqual(params["voice"]["enum"],
+                         ["chaowen", "xiao_ya", "qwen3_narrator", "indextts_narrator"])
+        self.assertEqual(params["style"]["enum"], ["neutral", "warm"])
+        self.assertEqual(params["style"]["default"], "neutral")
 
     def test_protocol_errors_and_recovery(self):
         replies = self.exchange(
@@ -96,7 +109,12 @@ class StdioTests(unittest.TestCase):
             ("list_project_templates", {"id": "signal-study"}, "id"),
             ("save_project", {"name": "测试", "ratio": "16:9"}, "scenes"),
             ("create_story", {"text": "第一句。", "style": "bad"}, "style"),
+            ("list_voices", {"path": "/tmp/file"}, "path"),
             ("synthesize_voice", {"text": "测试", "speed": True}, "speed"),
+            ("synthesize_voice", {"text": "字" * 301}, "text"),
+            ("synthesize_voice", {"text": "测试", "voice": "../tts"}, "voice"),
+            ("synthesize_voice", {"text": "测试", "style": "--output"}, "style"),
+            ("synthesize_voice", {"text": "测试", "command": "echo"}, "command"),
             ("submit_render", {"name": "测试", "ratio": "1:1", "scenes": [{"audio": "../a"}]},
              "scenes[0].audio"),
             ("get_job", {"id": "../project"}, "id"),
@@ -118,6 +136,7 @@ class RequestTests(unittest.TestCase):
                                "volume": 1, "start": 0, "audio": "voice_1", "effect": "fade"}]}
         cases = [
             ("list_assets", {}, "GET", "/api/assets"),
+            ("list_voices", {}, "GET", "/api/voices"),
             ("get_project", {}, "GET", "/api/project"),
             ("list_project_templates", {}, "GET", "/api/templates"),
             ("save_project", project, "PUT", "/api/project"),
@@ -163,6 +182,12 @@ class RequestTests(unittest.TestCase):
             for args in ({}, {"text": " \n"}, {"text": 1}, {"text": "文", "target": "x"}):
                 with self.assertRaises(server.ToolError):
                     server.prepare_request(name, args)
+        text = "雨停了。先听一听，屋檐还在滴水。别急——等那盏灯亮起来，我们就出发。"
+        for args in ({"text": text}, {"text": text, "voice": "xiao_ya", "speed": 1.5},
+                     {"text": text, "voice": "qwen3_narrator", "style": "neutral"},
+                     {"text": text, "voice": "indextts_narrator", "style": "warm"}):
+            method, path, body = server.prepare_request("synthesize_voice", args)
+            self.assertEqual((method, path, json.loads(body)), ("POST", "/api/voice", args))
         for speed in (0.74, 1.51, False, "1.0", float("inf")):
             with self.assertRaises(server.ToolError):
                 server.prepare_request("synthesize_voice", {"text": "文", "speed": speed})
