@@ -24,8 +24,11 @@
       <div class="grow"></div>
       <button id="undo" title="撤销 ⌘Z"><i data-lucide="undo-2"></i></button
       ><button id="redo" title="重做"><i data-lucide="redo-2"></i></button>
-      <b class="divider"></b
-      ><button id="story" class="soft">
+      <b class="divider"></b>
+      <button id="templates" class="soft" aria-haspopup="dialog" disabled>
+        <i data-lucide="layout-template"></i>代码动效模板
+      </button>
+      <button id="story" class="soft">
         <i data-lucide="sparkles"></i>文案成片
       </button>
       <button class="primary" id="export">
@@ -50,6 +53,11 @@
         <div class="scroll">
           <h4>动态场景</h4>
           <div id="styles" class="grid"></div>
+          <section aria-labelledby="hyperframesHeading">
+            <h4 id="hyperframesHeading">HyperFrames 片头</h4>
+            <div id="hyperframes" class="grid" hidden></div>
+            <p id="hyperframesHint" class="hint">点「导入」选择本地的 evidence/信号之间.mp4。</p>
+          </section>
           <h4>我的素材 <small id="assetCount"></small></h4>
           <div class="tabs" id="filter">
             <button class="on">全部</button><button>画面</button
@@ -146,7 +154,7 @@
         </div>
       </div>
     </section>
-    <dialog id="modal"></dialog>
+    <dialog id="modal" aria-labelledby="modalTitle"></dialog>
     <div role="status" id="toast"></div>
   </body>
 </html>

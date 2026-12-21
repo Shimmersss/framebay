@@ -545,6 +545,33 @@ dialog .head {
   padding: 0;
   min-height: 32px;
 }
+#templatePreview {
+  overflow-wrap: anywhere;
+}
+#templateScenes {
+  padding-inline-start: 1.7em;
+}
+#templateScenes li {
+  padding: 8px 2px;
+  border-top: 1px solid var(--line);
+}
+#templateScenes span {
+  display: block;
+  margin-top: 3px;
+}
+#templateScenes p {
+  margin: 4px 0 0;
+}
+#templateWarning {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--deep);
+  color: var(--ink);
+}
+.template-actions {
+  justify-content: flex-end;
+}
 #toast {
   position: fixed;
   bottom: 30px;
