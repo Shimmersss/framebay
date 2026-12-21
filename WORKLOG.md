@@ -1,4 +1,15 @@
 # 工作记录
+
+## 2026-12-21 · 本地 MLX 旁白适配器与 NAS 部署验证
+
+- 任务工作树 `cd015a1dad` 基于 `17c39dd`。新增 [Python 适配器](tts/synthesize.py) 和 [环境与验收记录](tts/README.md)。保留 NAS `data/tts/venv/bin/python3`、两个音色 ID、stdin UTF-8 和绝对 WAV 输出路径的约定。采用单声道 PCM16 和 0.75–1.5 倍速，非 1 倍统一用 FFmpeg `atempo`。CLI 使用本地模型与辅助资源，不联网推理。
+- Qwen 使用 [MLX Audio 0.6.12](https://github.com/Blaizzy/mlx-audio/blob/v0.6.12/mlx_audio/tts/models/qwen3_tts/qwen3_tts.py#L2023) 的 `generate_custom_voice`、Vivian 和 Chinese，[0.6B CustomVoice 4-bit 权重](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-4bit/tree/08c72cad5e2fd0f41730c8bd1f28149585e46361) 约 1.69 GB。0.6B 源码会清空 `instruct`，适配器明确拒绝 `warm`。
+- Index 候选使用有公开转换和测试记录的 [IndexTTS 2.0 Standard GPT 8-bit](https://huggingface.co/vanch007/mlx-indextts2-standard-8bit)（2.97 GB），走 [mlx-indextts 源码 API](https://github.com/solar2ain/mlx-indextts/blob/main/mlx_indextts/generate_v2.py)。生成使用 MLX，参考音频编码使用 PyTorch CPU，MLX 内存指导值 6 GiB。选择 `neutral` 使用参考音频的风格。上游情绪标签没有现成本机暖调试听证据，当前拒绝 `warm`，未采用 1.x。此处两引擎 `neutral` 都只完成了源码核对和 CLI 前置检查。
+- NAS 两次检查均有约 1.3 TiB 可用。估计两套主权重合计 4.66 GB，W2V-BERT 所需的 safetensors 约 2.32 GB，另计 MaskGCT、CAMPPlus、依赖和缓存，计划 8–12 GB。计划保留 NAS `data/tts/{venv,models,cache}`、IndexTTS 参考音频及 `data/tts-audition-cd015a1dad/`，未清理数据或向系统盘安装依赖。可复用本机 ARM64 Python 3.12.13 与 uv 0.11.17，候选 Python 未装 `mlx`、`mlx-audio`、`huggingface_hub`、NumPy 或 SoundFile。
+- 实际沙盒调用 `curl` 到 PyPI 返回退出码 6 和 `Could not resolve host`，NAS `mkdir` 返回 `Operation not permitted`。分别申请 NAS 写入加官方站点连接检查、以及仅创建两个 NAS 目录，自动审批都在命令开始前返回 `Rejected("approval request failed")`。NAS 两个目标目录均不存在。未下载模型与依赖，未进入 Metal 推理，未创建就绪标记。以指定文案顺序调用真实 CLI，`qwen3_narrator` 和 `indextts_narrator` 均在本地模型目录检查处退出 1，日志分别为工作树 `data/tts-audition-cd015a1dad/{qwen3_narrator,indextts_narrator}-blocked.log`。因此无真实双引擎试听 WAV、合成日志、听感或性能结果。
+- 用既有 `voice.mjs` 和 NAS 上的 Piper 超文模型在本工作树实合成 IndexTTS 参考句「早晨的街道很安静。窗边的水已经烧开，楼下有人推着自行车经过。」耗时 1.625 秒，退出 0，模型进程 stdout/stderr 为空。参考 WAV 绝对路径为 `~/.agent-hub/worktrees/cd015a1dad/data/tts-audition-cd015a1dad/indextts_reference.wav`。ffprobe 为 263820 字节、5.981315 秒、22.05 kHz 单声道 PCM16，129247/131888 样本非零，RMS −18.99 dBFS，峰值 −3.52 dBFS。同目录 `piper-reference.log` 保存探测结果。此文件是参考音频。FFmpeg 对该音频运行 0.75 与 1.5 倍 `atempo`，分别输出 7.958 与 3.998 秒的处理结果至空输出用于检查。
+- Python 3.12 AST 与 14 条实际 CLI 前置检查通过，覆盖缺本地模型、暖调拒绝、非法变速、相对路径、无效 UTF-8、空白文案和已有输出拒绝。Node 18 项、MCP 9 项离线回归通过。未运行浏览器、工作站、HTTP/MCP 写入或渲染，未在 NAS 改工程、素材或旧配音，未提交或切换分支。
+
 ## 2026-12-21 · 初始化
 核对 NAS 空目录和调度台允许根目录，创建「视频剪辑」项目。对比 HyperFrames、Remotion、OpenCut、Editly 与 edge-tts，选用本地代码动效、FFmpeg 和离线中文语音。确定 HTTP 工程协议，检查本机 FFmpeg 编码能力与 Chrome。
 
