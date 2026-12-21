@@ -1,0 +1,131 @@
+# FrameBay · 视频剪辑工作站
+
+在 Mac 上打开 [本机工作站](http://127.0.0.1:47831/)，用文案生成分镜，搭配动态场景或自有素材，合成中文旁白并导出 MP4。浏览器和 AI 工具共用一个当前工程。**编辑会自动保存**，只想检查时请用下方的只读命令。
+
+[HTTP 工程协议](API.md) · [MCP 接入与调用示例](mcp/README.md) · [工作记录](WORKLOG.md) · [界面截图](evidence/desktop.png)
+
+## 在 NAS 主目录使用
+
+NAS 挂载点为 `<项目目录>`。代码和数据在 NAS，Node、Chrome、FFmpeg 与语音推理在这台 Mac 上运行。服务只绑定 `127.0.0.1:47831`，请使用上面的地址。工作树里的脚本和 MCP 也会访问这个固定端口，**切换目录无法隔离正在运行的工程**。
+
+### 只读检查
+
+从项目根目录运行。前两条测试无需主服务，分别检查分镜、媒体边界与混音计划，以及 MCP 子进程协议、请求构造与参数边界。最后一组命令需要已有服务，正常应各返回 HTTP 200，不打印工程或素材内容。
+
+```sh
+node --test tests/*.mjs
+python3 -B mcp/test_server.py -v
+lsof -nP -iTCP:47831 -sTCP:LISTEN
+for endpoint in / /api/project /api/assets; do
+  curl --noproxy '*' -fsS --max-time 5 -o /dev/null -w "$endpoint %{http_code}\n" "http://127.0.0.1:47831$endpoint"
+done
+```
+
+### 启动与环境准备（可能写入文件或联网下载）
+
+已有服务直接打开网页即可。需要启动时，在 Finder 双击 [启动工作站.command](启动工作站.command)。若双击无法启动或文件缺少执行权限，可在终端用 Bash 直接读取脚本。服务启动后请保留终端窗口。
+
+```sh
+cd "<项目目录>" && bash '启动工作站.command'
+```
+
+脚本先探测 `GET /api/project`。成功时仅打开网页，否则检查 HyperFrames 可执行文件与超文模型的 `.ready`，缺任一项会执行 [setup.sh](setup.sh)，随后启动 Node 并等待网页可用。该检查未覆盖小雅或全部依赖。环境齐备时也可在主目录用 `npm start` 只启动服务。
+
+| 位置 | 内容 |
+| --- | --- |
+| Mac 系统 | Node.js ≥ 22.19.0、npm、可用的 `ffmpeg`（libx264、AAC）与 `ffprobe`、Google Chrome。默认浏览器路径为 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`，可用 `CHROME_PATH` 指定。MCP 用 Python 3 标准库。 |
+| `~/Library/Application Support/FrameBay` | 本机运行目录，可用 `FRAME_RUNTIME` 指定。按 [package.json](package.json) 加载 HyperFrames 0.10.58、puppeteer-core 25.10.0、sherpa-onnx-node 2.0.4、Lucide 0.468.0。 |
+| NAS 项目下的 `data/models/` | 两套 Piper 中文模型，目录名为 `vits-piper-zh_CN-<音色>-medium-int8`，含 ONNX、词典、规则及 `MODEL_CARD`。 |
+| 同一项目下的 `data/` | `project.json` 保存当前工程，缺省显示内置示例。`assets/` 存放导入文件、配音 WAV 和素材元数据，`exports/` 存放按任务 ID 命名的 MP4。整个目录不提交。 |
+
+优先复用现有环境。确需补齐时，在主目录执行 `npm run setup` 会在本机运行目录执行 npm 安装，回写根目录锁文件，并从 [sherpa-onnx 模型发布页](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) 下载缺少就绪标记的模型。系统程序需预先具备。预计超过 1 GB 时先查空间并规划清理，清理须经明确确认。
+
+## 文案成片与配音验收（会改工程、增加素材和产物）
+
+以下步骤只在允许改写的演示环境执行。先点左上角工程名，选择「下载工程 JSON」。备份包含文案、编辑参数和素材 ID，需另行保留素材文件。新建、打开 JSON、替换时间线及撤销均会保存到同一个工程。
+
+1. 选好画幅，点「文案成片」，粘贴下面两行。选择「轮换场景」和「只生成分镜」，点「生成并替换时间线」。
+
+   ```text
+   日出 | 第一束光穿过云层。
+   远行 | 新一天的旅程开始了。
+   ```
+
+2. 应有两个镜头，分隔符 `|` 或 `｜` 左侧为标题，右侧为字幕和旁白文案。点「撤销」核对原时间线，再点「重做」恢复两镜。拆分按换行或 `。！？!?` 进行，无需语言模型。可指定暮色沙丘、环形轨道或潮汐频谱。
+3. 右侧「AI 配音」选超文（`chaowen`）或小雅（`xiao_ya`），语速 0.75–1.5，点「为全部文案生成配音」。应依次处理非空旁白，配音轨出现音频，必要时延长镜头。也可在成片时选「同步生成旁白」，或单独「生成本镜配音」。修改文案、音色或语速后需重新合成。撤销不会删除已生成的素材。
+4. 可选「导入」或拖入文件。点画面素材替换当前镜头，调整视频入点、时长和原声音量。点音频素材设为全片配乐，在「混音」调节。播放核对字幕、旁白和音乐，确认显示「已保存」。
+5. 点「导出 MP4」，完成后选「下载上次成片」。修改后需选「重新导出当前工程」。检查下载文件的画面和声音，或用下方的 `ffprobe` 命令替换文件名核对流信息。
+
+## 用 AI 工具操作
+
+项目级 [.codex/config.toml](.codex/config.toml) 注册 `video-workstation`，通过 stdio 运行 `python3 -I -B <项目目录>/mcp/server.py`。它指向 NAS 主目录。其他客户端可参考 [mcp.json](mcp/mcp.json)。仅使用可信本地客户端，工程和文案会返回给调用方。不要外传素材、脚本或凭证。
+
+初始化、`tools/list` 无需 HTTP 服务，可按 [MCP 说明](mcp/README.md) 在工作树根目录用 `python3 -I -B mcp/server.py` 收发逐行 JSON-RPC。下表的业务调用需要主服务，参数直接放在 `params.arguments` 中。
+
+| 工具 | 参数 | 结果与写入范围 |
+| --- | --- | --- |
+| `get_project` | `{}` | 只读当前工程 |
+| `list_assets` | `{}` | 只读素材 ID、类型、时长等 |
+| `create_story` | `text`，可选 `style`、`ratio` | 返回分镜工程，不保存。网页的「生成并替换时间线」另有自动保存步骤 |
+| `synthesize_voice` | `text`，可选 `voice`、`speed` | 写入新音频素材，返回其 ID |
+| `save_project` | 完整工程 | **覆盖当前工程**，调用前先核对最新内容并确认允许覆盖 |
+| `submit_render` | 完整工程 | 排队生成 MP4，返回任务 ID，不保存工程 |
+| `get_job` | `id` | 只读状态及进度，`done` 时将相对 `url` 接到本机服务地址，`error` 时查看错误 |
+
+工程至少含 `name`、`ratio`、`scenes`，无需再包一层 `project`。用素材 ID 填写画面 `asset` 和配乐 `music`。逐镜合成 `narration` 后，将返回的 `id` 填入 `audio`，让 `duration` 容纳配音并检查视频剩余长度。仅填文字不会发声。提交渲染后，用任务 ID 轮询 `get_job`，直到状态从 `queued` 或 `running` 变为 `done` 或 `error`。
+
+MCP 不提供文件上传，导入请用网页或 `node import.mjs 文件路径`，两者都会写入素材库。
+
+### MCP 全链路复测（会写入）
+
+[tests/live.py](tests/live.py) 仅适用于原演示环境。在运行服务的同一项目根目录执行 `python3 -B tests/live.py`，需当前工程名为「远方的回声」且已有配乐，素材库已有「信号之间.mp4」和「远方的回声.mp4」。仅有仓库样片无法满足这些条件。
+
+脚本发现 7 项工具，默认调用其中 6 项，实际新增超文配音和 8 秒成片，比较前后工程，并用 ffprobe 检查 H.264、AAC 和时长。只有明确允许重写当前工程时才使用 `python3 -B tests/live.py --save-identical`，该选项还会用读取的内容执行一次 `save_project`。避免与网页编辑并行运行。
+
+## 复用 HyperFrames（会渲染并导入）
+
+已有片头可直接用网页导入 [信号之间.mp4](evidence/信号之间.mp4)。要从代码重新制作，先审查 [内联动画](examples/signal/index.html)，只执行可信的本地 HTML。服务运行且目标文件名未使用时，从主目录执行以下命令。
+
+```sh
+bash hyperframes.sh examples/signal data/signal-demo.mp4
+```
+
+[包装脚本](hyperframes.sh) 接受作品目录和相对输出路径，禁用遥测及更新检查，以单 worker、24 fps 渲染，再调用 [import.mjs](import.mjs) 上传到本机素材库。刷新网页后可选用该视频。省略输出路径会指向已收录的 `evidence/信号之间.mp4`，复测请另取文件名。[示例说明](examples/signal/README.md) 另有只渲染、不导入的 30 fps 命令。
+
+## 既有验收证据（03edb2c）
+
+| 证据 | 可核对内容 |
+| --- | --- |
+| [MCP 实测记录](evidence/mcp-live.txt) | 7 个工具名、任务完成进度 100%、8 秒 1280 × 720 H.264 共 192 帧及 AAC。记录未逐条列出调用参数。 |
+| [远方的回声](evidence/远方的回声.mp4) · [镜头拼图](evidence/scenes.jpg) | 12 秒、1280 × 720、24 fps、288 帧，含 AAC 音轨 |
+| [信号之间](evidence/信号之间.mp4) · [片头画面](evidence/signal.jpg) | 5 秒、1280 × 720、24 fps、120 帧，无音轨 |
+| [工作站界面](evidence/ui.jpg) · [旁白](evidence/voice.wav) · [配乐](evidence/晚风.wav) | 交接验收包括前端批量配音导出、文案成片与撤销。截图和样片用于查看结果，操作复测按上文执行。 |
+
+只读核对仓库成片，无需启动服务。
+
+```sh
+for file in evidence/*.mp4; do
+  echo "$file"
+  ffprobe -v error -show_entries stream=codec_name,width,height,avg_frame_rate,duration,nb_frames -of compact "$file"
+done
+```
+
+## 首版边界
+
+- 一个当前工程，按镜头顺序剪辑。带配音的镜头需先解除配音再分割。每段 0.5–60 秒，1–60 镜，总计不超过 600 秒。分镜输入最多 4800 字，每句最多 200 字，单镜标题 80 字、字幕 200 字、旁白 300 字。
+- 图片支持 JPG、PNG、WebP，音频支持 MP3、WAV、M4A、AAC、OGG。视频支持 MP4、MOV、WebM 容器，服务检查 H.264、VP8、VP9、AV1 编码，预览和渲染还依赖 Chrome 解码。单文件上限 2 GiB。
+- 工作站固定 24 fps，横屏 1280 × 720、竖屏 720 × 1280、方形 1080 × 1080。Chrome 逐帧绘制，FFmpeg 混合视频原声、旁白和循环配乐。配音一次一个请求，渲染串行，运行中和排队合计最多 4 个。任务状态只在内存中，重启后需到 `data/exports/` 查找已有文件。
+
+## GitHub 选型与授权提示
+
+| 官方项目 | 本版用途或调研结论 |
+| --- | --- |
+| [HyperFrames](https://github.com/heygen-com/hyperframes) · [Apache-2.0](https://raw.githubusercontent.com/heygen-com/hyperframes/main/LICENSE) | 复用 HTML 动效与 CLI 制作片头。常规时间线由工作站自行绘制。 |
+| [Puppeteer](https://github.com/puppeteer/puppeteer) · [Apache-2.0](https://raw.githubusercontent.com/puppeteer/puppeteer/main/LICENSE) | 控制本机 Chrome 逐帧输出。界面图标见 [Lucide 许可及署名](https://lucide.dev/license)。 |
+| [FFmpeg](https://github.com/FFmpeg/FFmpeg) · [官方许可说明](https://ffmpeg.org/legal.html) | 探测、混音和编码。基础许可为 LGPL 2.1 或更高，启用 GPL 组件会影响构建许可，分发前核对实际构建。 |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) · [Apache-2.0](https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/master/LICENSE) | 在本机 CPU 上合成中文。模型与训练数据另查授权。 |
+| [Remotion](https://github.com/remotion-dev/remotion) · [专用许可](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md) | 调研 React 视频编排，使用资格依许可条款区分。本版未接入。 |
+| [OpenCut](https://github.com/OpenCut-app/OpenCut) · [许可](https://github.com/OpenCut-app/OpenCut/blob/main/LICENSE) 和 [Editly](https://github.com/mifi/editly) · [MIT](https://github.com/mifi/editly/blob/master/LICENSE) | 分别调研浏览器剪辑与声明式命令行合成，本版未接入。 |
+| [edge-tts](https://github.com/rany2/edge-tts) · [许可](https://github.com/rany2/edge-tts/blob/master/LICENSE) | 依赖在线语音服务，本版采用离线配音。 |
+
+**音色使用前请看各模型目录的 `MODEL_CARD`。** 小雅使用的[标贝中文女声数据](https://www.data-baker.com/open_source.html)限非商用。超文的[录音数据集](https://github.com/OHF-Voice/voice-datasets)标为 CC0，随包模型卡还注明从小雅微调。商用或再分发前需分别核对模型、训练数据、声音和自有素材的授权，不能仅凭引擎许可或单个数据集的标记判断。
