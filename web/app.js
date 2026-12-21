@@ -9,6 +9,8 @@ import {
   fitVoiceBatch,
 } from './project.js'
 import { paint } from './paint.js'
+import { readTemplates } from './templates.js'
+import { downloadableExport } from './export.js'
 const $ = (id) => document.getElementById(id),
   icon = (n) => '<i data-lucide="' + n + '"></i>',
   icons = () => lucide.createIcons()
@@ -133,9 +135,9 @@ function history(a, b) {
 function dialog(title, html) {
   stop()
   modal.innerHTML =
-    '<div class="head"><b>' +
+    '<div class="head"><b id="modalTitle">' +
     title +
-    '</b><button id="close">' +
+    '</b><button id="close" aria-label="关闭弹窗">' +
     icon('x') +
     '</button></div>' +
     html +
@@ -284,6 +286,7 @@ function apply(a) {
 function library() {
   $('styles').replaceChildren()
   $('assets').replaceChildren()
+  $('hyperframes').replaceChildren()
   for (const [style, name] of Object.entries(styles))
     card(
       'styles',
@@ -294,9 +297,11 @@ function library() {
     )
   const all = [...assets.values()].reverse()
   const signal = all.find((a) => a.name === '信号之间.mp4')
+  $('hyperframes').hidden = !signal
+  $('hyperframesHint').hidden = !!signal
   if (signal)
     card(
-      'styles',
+      'hyperframes',
       '信号之间',
       thumb({ asset: signal.id, start: 2 }),
       () => apply(signal),
@@ -762,15 +767,45 @@ function redraw() {
   tracks()
   position()
 }
-function replace(next) {
+function replace(next, nextTab = 0) {
   try {
     const newP = validate(next, assets)
     modal.close()
-    tab = 0
+    tab = nextTab
     change((n) => Object.assign(n, newP), 0)
   } catch (e) {
     fail(e)
   }
+}
+function previewTemplates(templates) {
+  const choice = $('templateChoice')
+  choice.replaceChildren(...templates.map(({ name }) => new Option(name)))
+  $('templatePicker').hidden = templates.length === 1
+  const selection = () => templates[choice.selectedIndex]
+  const show = () => {
+    const { name, description, project } = selection()
+    const duration = project.scenes.reduce((sum, s) => sum + s.duration, 0)
+    $('templateName').textContent = name
+    $('templateDescription').textContent = description
+    $('templateSummary').textContent =
+      `${project.scenes.length} 个镜头 · ${fmt(duration)} · 应用画幅 ${p.ratio}` +
+      (project.ratio === p.ratio ? '' : '（模板 ' + project.ratio + '）')
+    $('templateScenes').innerHTML = project.scenes
+      .map((s) => {
+        const title = esc(s.title.trim() || '未命名镜头')
+        const details = `${styles[s.style]} · ${effects[s.effect]} · ${fmt(s.duration)}`
+        const summary = s.caption.trim() || s.narration.trim()
+        return `<li><b>${title}</b><span class="hint">${details}</span>${
+          summary ? `<p>${esc(summary)}</p>` : ''
+        }</li>`
+      })
+      .join('')
+  }
+  choice.onchange = show
+  $('applyTemplate').onclick = () =>
+    replace({ ...selection().project, ratio: p.ratio }, 1)
+  $('cancelTemplate').onclick = () => modal.close()
+  show()
 }
 $('files').onclick = () => {
   dialog(
@@ -803,6 +838,56 @@ $('files').onclick = () => {
     }
   }
 }
+$('templates').onclick = () => {
+  dialog(
+    '代码动效模板',
+    `<p id="templateStatus" class="hint" role="status">正在读取代码动效模板…</p>
+    <button id="retryTemplates" class="soft wide" hidden>重试</button>
+    <div id="templatePreview" hidden>
+      <div id="templatePicker" hidden>
+        <label for="templateChoice">选择模板</label>
+        <select id="templateChoice"></select>
+      </div>
+      <h3 id="templateName"></h3>
+      <p id="templateDescription"></p>
+      <p id="templateSummary" class="hint" aria-live="polite"></p>
+      <ol id="templateScenes" aria-label="镜头概要"></ol>
+      <p id="templateWarning" class="hint">载入会替换当前工程并自动保存，可用一次「撤销」恢复。载入时不会自动合成旁白，可在「AI 配音」中手动生成。</p>
+      <div class="row template-actions">
+        <button id="cancelTemplate" class="soft">取消</button>
+        <button id="applyTemplate" class="primary" aria-describedby="templateWarning">载入并替换工程</button>
+      </div>
+    </div>`,
+  )
+  const status = $('templateStatus'),
+    preview = $('templatePreview'),
+    retry = $('retryTemplates')
+  async function load() {
+    retry.hidden = true
+    status.textContent = '正在读取代码动效模板…'
+    try {
+      const payload = await api('templates')
+      if (!modal.open || !modal.contains(status)) return
+      const templates = readTemplates(payload, assets)
+      if (!templates.length) {
+        status.textContent = '当前没有可用的代码动效模板。'
+        return
+      }
+      previewTemplates(templates)
+      preview.hidden = false
+      status.hidden = true
+    } catch {
+      if (!modal.open || !modal.contains(status)) return
+      status.textContent = '暂时无法读取代码动效模板，请重试。'
+      retry.hidden = false
+    }
+  }
+  retry.onclick = () => {
+    $('close').focus()
+    load()
+  }
+  load()
+}
 $('story').onclick = () => {
   dialog(
     '文案成片',
@@ -828,57 +913,66 @@ $('story').onclick = () => {
     }
   }
 }
-async function exporting() {
-  if (job?.status === 'running') return
-  if (job?.status === 'done') {
-    dialog(
-      '导出完成',
-      '<a href="' +
-        job.url +
-        '" download="' +
-        esc(job.name) +
-        '.mp4" class="primary wide">下载上次成片</a><button id="again" class="soft wide">重新导出当前工程</button>',
-    )
-    $('again').onclick = () => {
-      job = null
-      modal.close()
-      exporting()
-    }
-    return
+function showExport(result) {
+  dialog(
+    '导出完成',
+    '<a href="' +
+      esc(result.url) +
+      '" download="' +
+      esc(result.project.name) +
+      '.mp4" class="primary wide">下载此工程成片</a><button id="again" class="soft wide">重新导出当前工程</button>',
+  )
+  $('again').onclick = () => {
+    modal.close()
+    exporting(true)
   }
-  const name = p.name
+}
+async function exporting(force = false) {
+  const button = $('export')
+  if (button.disabled) return
+  const previous = downloadableExport(job, p)
+  if (!force && previous) return showExport(previous)
+
+  const pending = ['queued', 'running'].includes(job?.status)
+  const project = pending ? job.project : structuredClone(p)
   dialog(
     '导出 MP4',
     '<p>' +
-      esc(name) +
+      esc(project.name) +
       ' · ' +
-      sizes[p.ratio].join(' × ') +
+      sizes[project.ratio].join(' × ') +
       ' · 24 fps</p><progress id="bar" max="100" value="0"></progress><p class="hint" id="percent">准备渲染…</p>',
   )
-  $('export').disabled = true
+  const bar = $('bar')
+  const progressOpen = () => modal.open && modal.contains(bar)
+  button.disabled = true
   try {
-    job = await api('render', p)
+    if (!pending) job = { ...(await api('render', project)), project }
     while (!['done', 'error'].includes(job.status)) {
       await new Promise((resolve) => setTimeout(resolve, 550))
-      job = await api('jobs/' + job.id)
-      if ($('bar')) {
-        $('bar').value = job.progress
+      job = { ...(await api('jobs/' + job.id)), project }
+      if (progressOpen()) {
+        bar.value = job.progress
         $('percent').textContent = '正在导出 ' + job.progress + '%'
       }
     }
     if (job.status === 'error') throw Error(job.error)
-    job.name = name
-    if (modal.open && $('bar')) {
+    const result = downloadableExport(job, p)
+    if (progressOpen()) {
       modal.close()
-      exporting()
-    } else toast('导出完成，点击导出 MP4 下载')
+      if (result) return showExport(result)
+    }
+    toast(
+      result ? '导出完成，点击导出 MP4 下载' : `先前工程「${project.name}」已导出`,
+    )
   } catch (e) {
-    fail(e)
+    if (progressOpen()) fail(e)
+    else toast(e.message)
   } finally {
-    $('export').disabled = false
+    button.disabled = false
   }
 }
-$('export').onclick = exporting
+$('export').onclick = () => exporting()
 $('play').onclick = canvas.onclick = toggle
 $('prev').onclick = () => select(Math.max(0, i - 1))
 $('next').onclick = () => select(Math.min(p.scenes.length - 1, i + 1))
@@ -955,7 +1049,7 @@ document.onkeydown = (e) => {
     ['INPUT', 'TEXTAREA', 'SELECT', 'AUDIO'].includes(e.target.tagName)
   )
     return
-  if (e.code === 'Space') {
+  if (e.code === 'Space' && e.target.id !== 'templates') {
     e.preventDefault()
     toggle()
   }
@@ -978,6 +1072,7 @@ try {
   library()
   playIcon()
   redraw()
+  $('templates').disabled = false
   new ResizeObserver(tracks).observe($('scroller'))
 } catch (e) {
   console.error(e)
