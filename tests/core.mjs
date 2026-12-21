@@ -2,6 +2,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { validate, story, demo } from '../web/project.js'
 import { plan } from '../render.mjs'
+import { dep } from '../runtime.mjs'
+
+if (process.env.CODEX_SANDBOX === 'seatbelt') {
+  test('macOS Codex sandbox rejects Puppeteer before launch', () => {
+    assert.throws(() => dep('puppeteer-core'), /沙盒内禁止启动 Puppeteer/)
+  })
+}
+
 const assets = new Map([
   ['src', { kind: 'video', duration: 9, file: 'in.mp4', sound: true }],
   ['bg', { kind: 'audio', duration: 1.8, file: 'bg.wav', sound: true }],

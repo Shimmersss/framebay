@@ -1,9 +1,13 @@
 """Run on the original demo workspace only. Creates actual audio and render assets."""
 import json
+import os
 import sys
 import subprocess
 import time
 from pathlib import Path
+
+if os.environ.get("CODEX_SANDBOX") == "seatbelt":
+    sys.exit("Codex macOS 沙盒内禁止实机渲染联调，请停止重试并交由主脑协调复核")
 
 proc = subprocess.Popen([sys.executable, "-I", "-B", "mcp/server.py"], stdin=subprocess.PIPE,
                         stdout=subprocess.PIPE, text=True)

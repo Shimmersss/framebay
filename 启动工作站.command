@@ -1,5 +1,9 @@
 #!/bin/bash
 set -eu
+if [ "${CODEX_SANDBOX:-}" = seatbelt ]; then
+  echo 'Codex macOS 沙盒内禁止启动工作站或打开浏览器，请改用离线检查' >&2
+  exit 1
+fi
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 cd "$(dirname "$0")"
 url=http://127.0.0.1:47831

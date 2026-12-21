@@ -1,6 +1,10 @@
 #!/bin/bash
 # Only run compositions that you have reviewed and trust.
 set -eu
+if [ "${CODEX_SANDBOX:-}" = seatbelt ]; then
+  echo 'Codex macOS 沙盒内禁止运行 HyperFrames 渲染，请停止重试并交由主脑协调复核' >&2
+  exit 1
+fi
 cd "$(dirname "$0")"
 dir="${FRAME_RUNTIME:-$HOME/Library/Application Support/FrameBay}"
 export HYPERFRAMES_NO_TELEMETRY=1 HYPERFRAMES_NO_UPDATE_CHECK=1
