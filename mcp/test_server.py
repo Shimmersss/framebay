@@ -1,0 +1,167 @@
+"""Real stdio subprocess tests and offline checks of the HTTP request builder."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+import server
+
+
+ENTRY = Path(__file__).resolve().with_name("server.py")
+INITIALIZED = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+
+
+def request(i, method, **params):
+    return {"jsonrpc": "2.0", "id": i, "method": method, "params": params}
+
+
+def initialize(version="2025-11-25"):
+    return request(0, "initialize", protocolVersion=version, capabilities={},
+                   clientInfo={"name": "stdio-test", "version": "1"})
+
+
+class StdioTests(unittest.TestCase):
+    def exchange(self, *messages):
+        lines = [m if isinstance(m, bytes) else json.dumps(m, ensure_ascii=False).encode("utf-8")
+                 for m in messages]
+        proc = subprocess.run(
+            [sys.executable, "-I", "-B", str(ENTRY)], input=b"\n".join(lines) + b"\n",
+            capture_output=True, timeout=10, check=True,
+        )
+        self.assertEqual(proc.stderr, b"")
+        self.assertTrue(proc.stdout.endswith(b"\n"))
+        return [json.loads(line) for line in proc.stdout.split(b"\n")[:-1]]
+
+    def test_lifecycle(self):
+        before, init, ping, pending, ready, repeat = self.exchange(
+            request(1, "tools/list"), initialize("unknown-version"), request("ping", "ping"),
+            request(2, "tools/list"), INITIALIZED, request(3, "ping"), initialize(),
+        )
+        self.assertEqual(before["error"]["code"], -32002)
+        self.assertEqual(init["result"]["protocolVersion"], "2025-11-25")
+        self.assertEqual(init["result"]["capabilities"], {"tools": {"listChanged": False}})
+        self.assertEqual(ping, {"jsonrpc": "2.0", "id": "ping", "result": {}})
+        self.assertEqual(pending["error"]["code"], -32002)
+        self.assertEqual(ready["result"], {})
+        self.assertEqual(repeat["error"]["code"], -32600)
+
+    def test_discovery(self):
+        init, listing = self.exchange(initialize("2025-06-18"), INITIALIZED, request(1, "tools/list"))
+        self.assertEqual(init["result"]["protocolVersion"], "2025-06-18")
+        tools = listing["result"]["tools"]
+        self.assertEqual(len(tools), 7)
+        schemas = {tool["name"]: tool["inputSchema"] for tool in tools}
+        self.assertEqual(set(schemas), {"list_assets", "get_project", "save_project", "create_story",
+                                        "synthesize_voice", "submit_render", "get_job"})
+        for schema in schemas.values():
+            self.assertEqual(schema["type"], "object")
+            self.assertFalse(schema["additionalProperties"])
+        project = schemas["save_project"]
+        self.assertEqual(project, schemas["submit_render"])
+        self.assertEqual(project["required"], ["name", "ratio", "scenes"])
+        scenes = project["properties"]["scenes"]
+        self.assertEqual(scenes["maxItems"], 60)
+        self.assertFalse(scenes["items"]["additionalProperties"])
+        self.assertEqual(set(scenes["items"]["properties"]), {
+            "title", "caption", "style", "effect", "duration", "asset",
+            "start", "volume", "narration", "audio",
+        })
+        self.assertEqual(schemas["synthesize_voice"]["properties"]["speed"]["maximum"], 1.5)
+
+    def test_protocol_errors_and_recovery(self):
+        replies = self.exchange(
+            b"{", b"\xff", b'{"id":NaN}', request(1, "initialize"), initialize("2024-11-05"),
+            INITIALIZED, request(2, "upload"), request(3, "tools/call", name="read_file"),
+            request(4, "tools/call", name="get_job", arguments=[]), request(5, "ping"),
+        )
+        self.assertEqual(replies[4]["result"]["protocolVersion"], "2024-11-05")
+        self.assertEqual([r["error"]["code"] for r in replies if "error" in r],
+                         [-32700, -32700, -32700, -32602, -32601, -32602, -32602])
+        self.assertEqual(replies[-1]["result"], {})
+
+    def test_march_batch(self):
+        init, batch = self.exchange(initialize("2025-03-26"), [INITIALIZED, request(1, "ping")])
+        self.assertEqual(init["result"]["protocolVersion"], "2025-03-26")
+        self.assertEqual(batch, [{"jsonrpc": "2.0", "id": 1, "result": {}}])
+
+    def test_invalid_arguments(self):
+        cases = [
+            ("list_assets", {"url": "http://example.invalid"}, "url"),
+            ("get_project", {"path": "/tmp/file"}, "path"),
+            ("save_project", {"name": "测试", "ratio": "16:9"}, "scenes"),
+            ("create_story", {"text": "第一句。", "style": "bad"}, "style"),
+            ("synthesize_voice", {"text": "测试", "speed": True}, "speed"),
+            ("submit_render", {"name": "测试", "ratio": "1:1", "scenes": [{"audio": "../a"}]},
+             "scenes[0].audio"),
+            ("get_job", {"id": "../project"}, "id"),
+        ]
+        calls = [request(i, "tools/call", name=name, arguments=args)
+                 for i, (name, args, _) in enumerate(cases, 1)]
+        replies = self.exchange(initialize(), INITIALIZED, *calls)[1:]
+        self.assertEqual(len(replies), len(cases))
+        for i, (reply, (_, _, field)) in enumerate(zip(replies, cases), 1):
+            self.assertEqual(reply["id"], i)
+            self.assertTrue(reply["result"]["isError"])
+            self.assertIn(field, reply["result"]["content"][0]["text"])
+
+
+class RequestTests(unittest.TestCase):
+    def test_routes_and_bodies(self):
+        project = {"name": "轨迹", "ratio": "16:9", "music": "", "musicVolume": 0,
+                   "scenes": [{"title": "向光而行", "duration": 4, "asset": "img-01.png",
+                               "volume": 1, "start": 0, "audio": "voice_1", "effect": "fade"}]}
+        cases = [
+            ("list_assets", {}, "GET", "/api/assets"),
+            ("get_project", {}, "GET", "/api/project"),
+            ("save_project", project, "PUT", "/api/project"),
+            ("create_story", {"text": "一\n二", "style": "wave", "ratio": "9:16"}, "POST", "/api/story"),
+            ("synthesize_voice", {"text": "一", "voice": "chaowen", "speed": 0.75}, "POST", "/api/voice"),
+            ("submit_render", project, "POST", "/api/render"),
+            ("get_job", {"id": "render-A_1"}, "GET", "/api/jobs/render-A_1"),
+        ]
+        for name, args, method, path in cases:
+            with self.subTest(name=name):
+                verb, route, body = server.prepare_request(name, args)
+                self.assertEqual((verb, route), (method, path))
+                if method == "GET":
+                    self.assertIsNone(body)
+                else:
+                    self.assertEqual(json.loads(body), args)
+
+    def test_path_boundaries(self):
+        for bad in ("", ".", "..", "/x", "a/b", "a\\b", "%2e%2e", "x?y", "x#y", "x\n",
+                    "https://example.invalid", "file:///tmp/x", "a\r\nb", "x\x00"):
+            with self.subTest(bad=bad), self.assertRaises(server.ToolError):
+                server.prepare_request("get_job", {"id": bad})
+            if bad:
+                with self.subTest(asset=bad), self.assertRaises(server.ToolError):
+                    server.prepare_request("save_project", {"name": "片", "ratio": "1:1",
+                                                            "music": bad, "scenes": [{}]})
+
+    def test_project_limits(self):
+        project = {"name": "片", "ratio": "9:16", "scenes": [{"duration": 10}] * 60}
+        for name in ("submit_render", "save_project"):
+            server.prepare_request(name, project)
+            server.prepare_request(name, dict(project, scenes=[{}, {"duration": 0.5, "audio": ""}]))
+            for scenes in ([{}] * 61, [{"duration": 60}] * 10 + [{"duration": 0.5}],
+                           [{"duration": 60.1}], [{"duration": 0.49}], [{"duration": True}],
+                           [{"start": -1}], [{"title": "字" * 81}], [{"caption": "字" * 201}],
+                           [{"narration": "字" * 301}], [{"effect": "bad"}], [{"volume": 1.01}],
+                           [{"asset": "/tmp/a"}], [{"url": "file:///a"}], [None]):
+                with self.subTest(name=name, scenes=scenes), self.assertRaises(server.ToolError):
+                    server.prepare_request(name, dict(project, scenes=scenes))
+
+    def test_voice_and_story(self):
+        for name in ("create_story", "synthesize_voice"):
+            for args in ({}, {"text": " \n"}, {"text": 1}, {"text": "文", "target": "x"}):
+                with self.assertRaises(server.ToolError):
+                    server.prepare_request(name, args)
+        for speed in (0.74, 1.51, False, "1.0", float("inf")):
+            with self.assertRaises(server.ToolError):
+                server.prepare_request("synthesize_voice", {"text": "文", "speed": speed})
+
+
+if __name__ == "__main__":
+    unittest.main()
