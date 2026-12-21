@@ -13,6 +13,7 @@ const soundtrack = new PreviewAudio()
 import { paint } from './paint.js'
 import { readTemplates } from './templates.js'
 import { downloadableExport } from './export.js'
+import { readVoiceCatalog, readVoiceWaveformAudio, voiceRequest, voiceStyle } from './voices.js'
 const $ = (id) => document.getElementById(id),
   icon = (n) => '<i data-lucide="' + n + '"></i>',
   icons = () => lucide.createIcons()
@@ -30,7 +31,9 @@ const modal = $('modal'),
   assets = new Map(),
   players = new Map(),
   undo = [],
-  redo = []
+  redo = [],
+  voiceSettings = { voice: 'chaowen', style: '', speed: 1 },
+  voicePickers = new WeakMap()
 let p,
   i = 0,
   t = 0,
@@ -43,8 +46,7 @@ let p,
   toastTimer,
   saved,
   queue = Promise.resolve(),
-  voice = 'chaowen',
-  speed = 1,
+  voiceCatalog = { state: 'idle', voices: [] },
   job
 function toast(msg) {
   clearTimeout(toastTimer)
@@ -423,6 +425,112 @@ const field = (id, name, value, type = 'text', extra = '') =>
   '" ' +
   extra +
   '>'
+const playbackControl = (audio) =>
+  '<audio controls preload="metadata" aria-label="' +
+  esc(audio.name) +
+  '" src="' +
+  esc(audio.url) +
+  '"></audio>'
+async function refreshVoices() {
+  if (voiceCatalog.state === 'loading') return
+  const update = () =>
+    document
+      .querySelectorAll('.voice-picker')
+      .forEach((root) => voicePickers.get(root)?.())
+  voiceCatalog = { state: 'loading', voices: [] }
+  update()
+  try {
+    const catalog = await readVoiceCatalog(await fetch('/api/voices'))
+    voiceCatalog = { state: 'ready', ...catalog }
+  } catch {
+    voiceCatalog = { state: 'error', voices: [] }
+  }
+  update()
+}
+function mountVoicePicker(id, settings, updateActions) {
+  const root = $(id)
+  root.innerHTML = `
+    <label for="${id}Voice">引擎与音色</label>
+    <select id="${id}Voice" aria-describedby="${id}Status"></select>
+    <div class="row">
+      <section id="${id}Styles" hidden>
+        <label for="${id}Style">风格</label>
+        <select id="${id}Style"></select>
+      </section>
+      <section>
+        ${field(id + 'Speed', '语速（0.75–1.5）', settings.speed, 'number', 'required min=".75" max="1.5" step="any"')}
+      </section>
+    </div>
+    <p id="${id}Status" class="hint" role="status"></p>
+    <p id="${id}License" class="hint" hidden>小雅训练数据限非商业用途。</p>
+    <button type="button" id="${id}Refresh" class="soft">刷新音色状态</button>
+  `
+  const choice = $(id + 'Voice'),
+    stylePicker = $(id + 'Style'),
+    speedInput = $(id + 'Speed'),
+    status = $(id + 'Status'),
+    refresh = $(id + 'Refresh')
+  const engines = new Map([
+    ['piper', 'Piper'],
+    ['qwen3', 'Qwen3-TTS'],
+    ['indextts', 'IndexTTS'],
+  ])
+  const styleLabels = new Map([['neutral', '自然'], ['warm', '温暖']])
+  const updateSpeed = () => {
+    speedInput.setAttribute('aria-invalid', String(!speedInput.validity.valid))
+    updateActions()
+  }
+  const update = () => {
+    const { state, voices, legacy } = voiceCatalog
+    const voice = voices.find((v) => v.id === settings.voice)
+    const prompt = new Option('请选择引擎与音色', '', false, !voice)
+    prompt.disabled = true
+    choice.replaceChildren(
+      prompt,
+      ...voices.map((v) => {
+        const engine = engines.get(v.engine.toLowerCase()) ?? v.engine
+        const label = engine + ' · ' + v.label + (v.available ? '' : '（未就绪）')
+        return new Option(label, v.id, false, v === voice)
+      }),
+    )
+    choice.disabled = !voices.length
+    const style = voiceStyle(voice, settings.style)
+    stylePicker.replaceChildren(
+      ...(voice?.styles ?? []).map(
+        (s) => new Option(styleLabels.get(s) ?? s, s, false, s === style),
+      ),
+    )
+    $(id + 'Styles').hidden = !style
+    $(id + 'License').hidden = voice?.id !== 'xiao_ya'
+    refresh.disabled = state === 'loading'
+    refresh.textContent = state === 'error' ? '重试读取音色' : '刷新音色状态'
+    if (state === 'loading') status.textContent = '正在读取音色目录…'
+    else if (state === 'error') status.textContent = '暂时无法读取音色目录。'
+    else if (!voices.length) status.textContent = '当前没有登记的音色。'
+    else if (!voice)
+      status.textContent = legacy ? '旧版服务仅提供 Piper，请选择音色。' : '请选择音色。'
+    else if (!voice.available) status.textContent = '所选音色未就绪，暂无法生成。'
+    else
+      status.textContent = legacy
+        ? '旧版 Piper 接口可用，模型状态在合成时确认。'
+        : '所选音色已就绪。'
+    updateSpeed()
+  }
+  choice.onchange = () => {
+    settings.voice = choice.value
+    settings.style = ''
+    update()
+  }
+  stylePicker.onchange = () => (settings.style = stylePicker.value)
+  speedInput.oninput = () => {
+    settings.speed = speedInput.valueAsNumber
+    updateSpeed()
+  }
+  refresh.onclick = refreshVoices
+  voicePickers.set(root, update)
+  if (voiceCatalog.state === 'idle') refreshVoices()
+  else update()
+}
 function inspector() {
   const s = current(),
     a = assets.get(s.asset),
@@ -520,25 +628,15 @@ function inspector() {
     area.innerHTML =
       '<label for="narration">旁白文案</label><textarea id="narration" rows="3" maxlength="300">' +
       esc(s.narration) +
-      '</textarea><div class="row"><section><label for="voice">本地音色</label><select id="voice">' +
-      options({ chaowen: '超文', xiao_ya: '小雅' }, voice) +
-      '</select></section><section>' +
-      field(
-        'speed',
-        '语速',
-        speed,
-        'number',
-        'min=".75" max="1.5" step=".05"',
-      ) +
-      '</section></div><p class="hint">小雅训练数据限非商业用途。修改文案或音色后请重新生成。</p><button class="primary wide" id="speak">' +
+      '</textarea><div class="voice-picker" id="sceneVoicePicker"></div><button class="primary wide" id="speak">' +
       icon('mic') +
       '生成本镜配音</button><button class="soft wide" id="batch">为全部文案生成配音</button><label for="audio">配音轨</label><select id="audio">' +
       options(audioOptions(), s.audio) +
       '</select>' +
       (s.audio
-        ? '<div id="audition"><audio controls src="' +
-          assets.get(s.audio).url +
-          '"></audio><button class="wide soft" id="match">匹配配音时长 · ' +
+        ? '<div id="audition"><p class="hint">更改音色或语速后，请重新生成配音。</p>' +
+          playbackControl(assets.get(s.audio)) +
+          '<button class="wide soft" id="match">匹配配音时长 · ' +
           assets.get(s.audio).duration.toFixed(2) +
           ' 秒</button></div>'
         : '')
@@ -563,10 +661,12 @@ function inspector() {
         false,
         true,
       )
-    $('voice').onchange = (e) => (voice = e.target.value)
-    $('speed').onchange = (e) => (speed = e.target.valueAsNumber)
-    $('speak').onclick = () => speak(false)
-    $('batch').onclick = () => speak(true)
+    const request = () => voiceRequest(voiceCatalog.voices, voiceSettings)
+    mountVoicePicker('sceneVoicePicker', voiceSettings, () => {
+      $('speak').disabled = $('batch').disabled = !request()
+    })
+    $('speak').onclick = () => speak(false, request())
+    $('batch').onclick = () => speak(true, request())
     $('audio').onchange = (e) =>
       change((n, x) => attach(x, assets.get(e.target.value)))
   } else {
@@ -601,7 +701,8 @@ function inspector() {
   }
   icons()
 }
-async function speak(all) {
+async function speak(all, request) {
+  if (!request) return
   const list = p.scenes
     .map((s, j) => ({ s, j }))
     .filter(({ s, j }) => (all || j === i) && s.narration.trim())
@@ -618,7 +719,7 @@ async function speak(all) {
     for (const [k, item] of list.entries()) {
       $('speaking').textContent = '正在合成 ' + (k + 1) + ' / ' + list.length
       try {
-        const a = await api('voice', { text: item.s.narration, voice, speed })
+        const a = await api('voice', { text: item.s.narration, ...request })
         assets.set(a.id, a)
         generated.push({ j: item.j, audio: a })
       } catch (e) {
@@ -642,10 +743,11 @@ async function speak(all) {
     const issues = skipped.map(({ j, reason }) => ({
       j,
       message: '未挂载：' + reason,
+      audio: generated.find((item) => item.j === j).audio,
     }))
     if (failed) issues.push(failed)
     const results = $('voiceResults')
-    for (const { j, message } of issues) {
+    for (const { j, message, audio } of issues) {
       const detail = document.createElement('li')
       const title = p.scenes[j].title.trim()
       detail.textContent =
@@ -655,6 +757,7 @@ async function speak(all) {
         (title ? '「' + title + '」' : '') +
         ' ' +
         message
+      if (audio) detail.insertAdjacentHTML('beforeend', playbackControl(audio))
       results.append(detail)
     }
     results.hidden = false
@@ -669,12 +772,12 @@ async function speak(all) {
 }
 const peaks = new Map()
 async function waveform(btn, a, duration) {
-  if (!a.name.startsWith('小雅 · ') && !a.name.startsWith('超文 · ')) return
   if (!peaks.has(a.id))
     peaks.set(
       a.id,
       (async () => {
-        const data = await (await fetch(a.url)).arrayBuffer()
+        const data = await readVoiceWaveformAudio(a)
+        if (!data) return null
         const buffer = await new OfflineAudioContext(
           1,
           1,
@@ -691,20 +794,20 @@ async function waveform(btn, a, duration) {
     )
   try {
     const samples = await peaks.get(a.id)
-    if (!btn.isConnected) return
+    if (!samples || !btn.isConnected) return
     const strip = document.createElement('canvas')
     strip.width = 720
     strip.height = 32
-    strip.style.width = (100 * a.duration) / duration + '%'
+    strip.style.width = Math.min(100, (100 * a.duration) / duration) + '%'
+    strip.setAttribute('aria-hidden', 'true')
     const c = strip.getContext('2d')
     c.fillStyle = '#77ebc9'
     samples.forEach((v, k) =>
       c.fillRect(k * 2, 16 - v * 16, 1, Math.max(1, v * 32)),
     )
-    btn.title = a.name
-    btn.replaceChildren(strip)
+    btn.prepend(strip)
   } catch {
-    /* Keep the label for unavailable audio decoders. */
+    peaks.delete(a.id)
   }
 }
 function tracks() {
@@ -765,10 +868,12 @@ function tracks() {
         change((n) => n.scenes.splice(k, 0, ...n.scenes.splice(+index, 1)), k)
     }
     v.classList.toggle('empty', !s.audio)
-    v.innerHTML = s.audio
-      ? icon('audio-lines') + esc(assets.get(s.audio).name)
-      : icon('plus') + '配音'
-    if (s.audio) waveform(v, assets.get(s.audio), s.duration)
+    if (s.audio) {
+      const audio = assets.get(s.audio)
+      v.title = audio.name
+      v.innerHTML = '<span>' + icon('audio-lines') + esc(audio.name) + '</span>'
+      waveform(v, audio, s.duration)
+    } else v.innerHTML = icon('plus') + '配音'
     v.onclick = () => {
       select(k)
       tab = 1
@@ -814,8 +919,10 @@ function replace(next, nextTab = 0) {
     modal.close()
     tab = nextTab
     change((n) => Object.assign(n, newP), 0)
+    return true
   } catch (e) {
     fail(e)
+    return false
   }
 }
 function previewTemplates(templates) {
@@ -930,27 +1037,47 @@ $('templates').onclick = () => {
   load()
 }
 $('story').onclick = () => {
+  const settings = { ...voiceSettings }
   dialog(
     '文案成片',
     '<p class="hint">按换行或句末标点拆分镜头，自动匹配时长和动态场景。用「标题 | 旁白」指定字幕和配音文案。生成后可撤销。</p><textarea id="script" rows="7" placeholder="日出 | 第一束光穿过云层。&#10;远行 | 新一天的旅程开始了。"></textarea><label>动态场景</label><select id="preset">' +
       options({ '': '轮换场景', ...styles }, '') +
-      '</select><label for="dub">同步生成旁白</label><select id="dub"><option value="">只生成分镜</option><option value="chaowen">超文 · 中文</option><option value="xiao_ya">小雅 · 训练数据限非商用</option></select><button class="primary wide" id="generate">生成并替换时间线</button>',
+      '</select><label for="dub">旁白</label><select id="dub"><option value="">只生成分镜</option><option value="voice">同步生成旁白</option></select><div class="voice-picker" id="storyVoicePicker" hidden></div><button class="primary wide" id="generate">生成并替换时间线</button>',
   )
-  $('generate').onclick = async () => {
+  const dub = $('dub'),
+    picker = $('storyVoicePicker'),
+    generate = $('generate')
+  let pending = false
+  const updateGenerate = () => {
+    generate.disabled =
+      pending || (!!dub.value && !voiceRequest(voiceCatalog.voices, settings))
+  }
+  mountVoicePicker('storyVoicePicker', settings, updateGenerate)
+  dub.onchange = () => {
+    picker.hidden = !dub.value
+    updateGenerate()
+  }
+  generate.onclick = async () => {
+    const selected = { ...settings }
+    const request = dub.value ? voiceRequest(voiceCatalog.voices, selected) : null
+    if (pending || (dub.value && !request)) return
+    const isOpen = () => modal.open && modal.contains(generate)
+    pending = true
+    updateGenerate()
     try {
       const draft = await api('story', {
         text: $('script').value,
         style: $('preset').value || undefined,
         ratio: p.ratio,
       })
-      const dub = $('dub').value
-      if (dub) voice = dub
-      replace(draft)
-      tab = 1
-      inspector()
-      if (dub) await speak(true)
+      if (!isOpen()) return
+      if (request) Object.assign(voiceSettings, selected)
+      if (replace(draft, 1) && request) await speak(true, request)
     } catch (e) {
-      fail(e)
+      if (isOpen()) fail(e)
+    } finally {
+      pending = false
+      updateGenerate()
     }
   }
 }
@@ -1095,7 +1222,10 @@ document.onkeydown = (e) => {
     ['INPUT', 'TEXTAREA', 'SELECT', 'AUDIO'].includes(e.target.tagName)
   )
     return
-  if (e.code === 'Space' && e.target.id !== 'templates') {
+  if (
+    e.code === 'Space' &&
+    !e.target.closest?.('#templates, .voice-picker button, #speak, #batch, #voices button')
+  ) {
     e.preventDefault()
     toggle()
   }
