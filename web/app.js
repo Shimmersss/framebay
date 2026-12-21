@@ -8,6 +8,8 @@ import {
   attach,
   fitVoiceBatch,
 } from './project.js'
+import { PreviewAudio, audioPlan } from './preview.js'
+const soundtrack = new PreviewAudio()
 import { paint } from './paint.js'
 import { readTemplates } from './templates.js'
 import { downloadableExport } from './export.js'
@@ -36,7 +38,7 @@ let p,
   filter = 0,
   muted = false,
   playing = false,
-  base,
+  playback = 0,
   loop,
   toastTimer,
   saved,
@@ -152,6 +154,10 @@ function media(id, key = id) {
   const a = assets.get(id),
     el = document.createElement(a.kind === 'image' ? 'img' : a.kind)
   el.preload = 'auto'
+  if (a.kind === 'video') {
+    el.playsInline = true
+    el.dataset.silent = String(!a.sound)
+  }
   el.src = a.url
   el.onloadeddata = el.onload = () => {
     if (!playing) draw()
@@ -166,7 +172,7 @@ function media(id, key = id) {
 function sync(el, pos, vol, active = true) {
   if (!el || el.tagName === 'IMG') return
   el.volume = vol
-  el.muted = muted
+  el.muted = muted || el.dataset.silent === 'true' || vol === 0
   if (active && Math.abs(el.currentTime - pos) > (playing ? 0.18 : 0.015))
     el.currentTime = pos
   if (playing && active && el.paused && !el.ended)
@@ -182,16 +188,17 @@ function draw() {
 }
 function position() {
   const s = current(),
-    local = t - offset(i),
-    v = media(s.asset),
-    audio = media(s.audio),
-    bg = media(p.music, 'music' + p.music)
-  sync(v, s.start + local, s.volume)
-  sync(audio, local, 1, !audio || local < assets.get(s.audio).duration)
-  if (bg) {
+    local = t - offset(i)
+  sync(media(s.asset), s.start + local, s.volume)
+  if (p.music && assets.get(p.music).duration > 600) {
+    const bg = media(p.music, 'music' + p.music)
     bg.loop = true
     sync(bg, t % assets.get(p.music).duration, p.musicVolume)
   }
+  const level = soundtrack.level()
+  $('level').value = level
+  $('level').title =
+    '旁白与配乐峰值 ' + (level === -60 ? '静音' : level + ' dB')
   draw()
   $('now').textContent = fmt(t)
   $('cursor').style.left = (100 * t) / total() + '%'
@@ -202,6 +209,10 @@ function pauseMedia() {
 function stop() {
   if (!playing) return
   playing = false
+  playback++
+  soundtrack.stop()
+  $('level').value = -60
+  $('level').title = '旁白与配乐峰值'
   cancelAnimationFrame(loop)
   pauseMedia()
   playIcon()
@@ -228,14 +239,39 @@ function select(j) {
   stop()
   jump(offset(j))
 }
-function toggle() {
+async function toggle() {
   if (playing) return stop()
   if (t >= total()) jump(0)
   playing = true
-  base = performance.now() - t * 1000
+  const start = t,
+    session = ++playback
   playIcon()
+  let elapsed
+  try {
+    // Stream very long music rather than decoding hour-long files into RAM.
+    const clips = audioPlan(p, assets, start).filter(
+      (c) => !c.loop || assets.get(c.id).duration <= 600,
+    )
+    const pending = soundtrack.play(clips, assets)
+    soundtrack.mute(muted)
+    if (muted) toast('预览已静音，点扬声器恢复')
+    else if (
+      !clips.length &&
+      !p.music &&
+      !p.scenes.slice(i).some((s) => s.volume && assets.get(s.asset)?.sound)
+    )
+      toast('剩余画面没有声音，可在「AI 配音」生成旁白或添加背景音乐')
+    elapsed = await pending
+  } catch (e) {
+    if (session === playback) {
+      stop()
+      toast('预览音频启动失败：' + e.message)
+    }
+    return
+  }
+  if (session !== playback || !elapsed) return
   function tick() {
-    jump((performance.now() - base) / 1000)
+    jump(start + elapsed())
     if (t >= total()) return stop()
     const sc = $('scroller'),
       x = $('cursor').offsetLeft
@@ -613,7 +649,12 @@ async function speak(all) {
       const detail = document.createElement('li')
       const title = p.scenes[j].title.trim()
       detail.textContent =
-        '第 ' + (j + 1) + ' 镜' + (title ? '「' + title + '」' : '') + ' ' + message
+        '第 ' +
+        (j + 1) +
+        ' 镜' +
+        (title ? '「' + title + '」' : '') +
+        ' ' +
+        message
       results.append(detail)
     }
     results.hidden = false
@@ -963,7 +1004,9 @@ async function exporting(force = false) {
       if (result) return showExport(result)
     }
     toast(
-      result ? '导出完成，点击导出 MP4 下载' : `先前工程「${project.name}」已导出`,
+      result
+        ? '导出完成，点击导出 MP4 下载'
+        : `先前工程「${project.name}」已导出`,
     )
   } catch (e) {
     if (progressOpen()) fail(e)
@@ -982,6 +1025,9 @@ $('full').onclick = () =>
     : canvas.requestFullscreen()
 $('mute').onclick = () => {
   muted = !muted
+  soundtrack.mute(muted)
+  $('mute').title = muted ? '取消预览静音' : '预览静音'
+  $('mute').setAttribute('aria-pressed', String(muted))
   $('mute').innerHTML = icon(muted ? 'volume-x' : 'volume-2')
   icons()
   position()

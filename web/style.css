@@ -618,3 +618,11 @@ progress {
   position: absolute;
   left: 0;
 }
+#level {
+  width: clamp(30px, 4vw, 64px);
+  height: 9px;
+  margin-right: 3px;
+}
+#level::-webkit-meter-bar { background: #393e45; border: 0; }
+#level::-webkit-meter-optimum-value { background: var(--accent); }
+#mute[aria-pressed="true"] { background: #593529; color: #ffbe95; }
