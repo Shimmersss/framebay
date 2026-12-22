@@ -46,8 +46,10 @@ assets = call("list_assets")["assets"]
 current = call("get_project")
 assert current["name"] == "远方的回声" and current["music"]
 voices = {v["id"]: v for v in call("list_voices")["voices"]}
-assert voices.keys() == {"chaowen", "xiao_ya", "qwen3_narrator", "indextts_narrator"}
+assert voices.keys() == {"chaowen", "xiao_ya", "qwen3_narrator", "qwen3_clone", "indextts_narrator"}
 assert voices["chaowen"]["available"] and "neutral" in voices["chaowen"]["styles"]
+assert voices["qwen3_clone"]["requiresReferenceText"] and voices["qwen3_clone"]["requiresReference"]
+assert voices["indextts_narrator"]["supportsReference"]
 template = call("list_project_templates")["templates"][0]
 assert template["id"] == "signal-study" and template["name"] == "信号之间 · 动效模板"
 project = template["project"]
@@ -62,6 +64,7 @@ p = call("create_story", text="信号之间。\n回声|从远方传来。")
 intro = next(a for a in assets if a["name"] == "信号之间.mp4")
 clip = next(a for a in assets if a["name"] == "远方的回声.mp4")
 voice = call("synthesize_voice", text="信号之间。", voice="chaowen")
+assert voice["previewUrl"] == "http://127.0.0.1:47831" + voice["url"]
 p["music"] = current["music"]
 p["scenes"][0].update(asset=intro["id"], start=.4, duration=4.5, title="", audio=voice["id"], effect="none")
 p["scenes"][1].update(asset=clip["id"], start=4, duration=3.5, title="", caption="", narration="", effect="warm", volume=.86)

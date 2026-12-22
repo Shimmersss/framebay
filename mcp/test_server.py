@@ -4,9 +4,16 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 import server
+
+sys.path.insert(0, str(server.ROOT))
+try:
+    from tts.synthesize import INDEX_EMOTIONS, QWEN_INSTRUCTIONS, narration_input, qwen_options
+finally:
+    sys.path.pop(0)
 
 
 ENTRY = Path(__file__).resolve().with_name("server.py")
@@ -82,8 +89,15 @@ class StdioTests(unittest.TestCase):
         self.assertEqual(params["speed"]["maximum"], 1.5)
         self.assertEqual(params["voice"]["default"], "chaowen")
         self.assertEqual(params["voice"]["enum"],
-                         ["chaowen", "xiao_ya", "qwen3_narrator", "indextts_narrator"])
-        self.assertEqual(params["style"]["enum"], ["neutral", "warm"])
+                         ["chaowen", "xiao_ya", "qwen3_narrator", "qwen3_clone", "indextts_narrator"])
+        self.assertIn("3–15", params["referenceAssetId"]["description"])
+        self.assertEqual(params["referenceText"]["maxLength"], 300)
+        clone, refs = voice["allOf"]
+        self.assertEqual(clone["if"]["properties"]["voice"]["const"], "qwen3_clone")
+        self.assertEqual(clone["then"]["required"], ["referenceAssetId", "referenceText"])
+        self.assertEqual(refs["then"]["properties"]["voice"]["enum"], ["qwen3_clone", "indextts_narrator"])
+        self.assertEqual(voice, server.synthesis_schema())
+        self.assertIn("neutral（自然）", params["style"]["description"])
         self.assertEqual(params["style"]["default"], "neutral")
 
     def test_protocol_errors_and_recovery(self):
@@ -114,7 +128,15 @@ class StdioTests(unittest.TestCase):
             ("synthesize_voice", {"text": "字" * 301}, "text"),
             ("synthesize_voice", {"text": "测试", "voice": "../tts"}, "voice"),
             ("synthesize_voice", {"text": "测试", "style": "--output"}, "style"),
+            ("synthesize_voice", {"text": "测试", "style": "warm"}, "style"),
+            ("synthesize_voice", {"text": "测试", "voice": "xiao_ya", "style": "tense"}, "style"),
             ("synthesize_voice", {"text": "测试", "command": "echo"}, "command"),
+            ("synthesize_voice", {"text": "句", "voice": "qwen3_clone"}, "referenceAssetId"),
+            ("synthesize_voice", {"text": "句", "voice": "qwen3_clone", "referenceAssetId": "abc"}, "referenceText"),
+            ("synthesize_voice", {"text": "句", "voice": "qwen3_clone", "style": "warm"}, "style"),
+            ("synthesize_voice", {"text": "句", "referenceAssetId": "abc"}, "referenceAssetId"),
+            ("synthesize_voice", {"text": "句", "voice": "indextts_narrator", "referenceText": "原声"}, "referenceText"),
+            ("synthesize_voice", {"text": "句", "voice": "indextts_narrator", "referenceAssetId": "../a"}, "referenceAssetId"),
             ("submit_render", {"name": "测试", "ratio": "1:1", "scenes": [{"audio": "../a"}]},
              "scenes[0].audio"),
             ("get_job", {"id": "../project"}, "id"),
@@ -177,6 +199,114 @@ class RequestTests(unittest.TestCase):
                 with self.subTest(name=name, scenes=scenes), self.assertRaises(server.ToolError):
                     server.prepare_request(name, dict(project, scenes=scenes))
 
+    def test_local_style_discovery(self):
+        # Only exercise the file checks. These paths never reach the HTTP client.
+        data = server.ROOT / "data"
+        data.mkdir(exist_ok=True)
+        root = Path(tempfile.mkdtemp(prefix="verify-mcp-catalog-", dir=data))
+        home = root / "data/tts"
+        catalog = json.loads((server.ROOT / "tts/catalog.json").read_text())
+
+        def write(path, value="x"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(value)
+
+        def check_schema(*voices):
+            schema = server.synthesis_schema(root)
+            style = schema["properties"]["style"]
+            self.assertEqual(style["enum"], ["neutral", "warm", "tense"] if voices else ["neutral"])
+            if voices:
+                self.assertIn("warm（温暖）、tense（有张力）", style["description"])
+                self.assertEqual(schema["if"]["properties"]["style"]["enum"], ["warm", "tense"])
+                self.assertEqual(schema["then"]["required"], ["voice"])
+                self.assertEqual(schema["then"]["properties"]["voice"]["enum"], list(voices))
+            else:
+                self.assertNotIn("then", schema)
+
+        write(root / "tts/synthesize.py")
+        python = home / "venv/bin/python3"
+        python.parent.mkdir(parents=True)
+        python.symlink_to(sys.executable)
+        write(home / "qwen3_narrator.ready", "")
+        self.assertEqual(set(QWEN_INSTRUCTIONS), {"neutral", "warm", "tense"})
+        self.assertEqual(set(INDEX_EMOTIONS), set(QWEN_INSTRUCTIONS))
+        def qwen_files(variant, size="1b7", bits=8):
+            folder = home / "models" / variant["dir"]
+            config = {"tts_model_type": variant["type"], "tts_model_size": size,
+                      "quantization": {"bits": bits}, "talker_config": {"spk_id": {"serena": 3066}},
+                      "speaker_encoder_config": {"size": 1}}
+            write(folder / "config.json", json.dumps(config))
+            for filename in catalog["qwenFiles"]:
+                write(folder / filename)
+            write(folder / "speech_tokenizer/config.json", '{"encoder_config":{"size":1}}')
+            return folder
+
+        qwen_files({"dir": "Qwen3-TTS-12Hz-0.6B-CustomVoice-4bit", "type": "custom_voice"}, "0b6", 4)
+        check_schema()
+        with self.assertRaisesRegex(FileNotFoundError, "1.7B"):
+            qwen_options(home, "qwen3_narrator", "neutral")
+        base = catalog["qwen"]["qwen3_clone"]
+        qwen_files(base)
+        self.assertEqual(qwen_options(home, "qwen3_clone", "neutral"), (base["dir"], None))
+        with self.assertRaisesRegex(ValueError, "neutral"):
+            qwen_options(home, "qwen3_clone", "warm")
+        check_schema()
+        custom = catalog["qwen"]["qwen3_narrator"]
+        folder = qwen_files(custom)
+        write(folder / ".cache/huggingface/download/model.safetensors.metadata", "a" * 40)
+        write(home / "qwen3_narrator.ready", "model_revision=" + "b" * 40)
+        check_schema()
+        write(home / "qwen3_narrator.ready", "model_revision=" + "a" * 40)
+        for style, prompt in QWEN_INSTRUCTIONS.items():
+            self.assertTrue(prompt)
+            self.assertEqual(qwen_options(home, "qwen3_narrator", style), (custom["dir"], prompt))
+        check_schema("qwen3_narrator")
+        for filename in catalog["indexFiles"]:
+            write(home / "models" / catalog["index"] / filename)
+        for filename in catalog["indexAssets"]:
+            write(home / filename)
+        check_schema("qwen3_narrator")
+        write(home / "indextts_narrator.ready")
+        check_schema("qwen3_narrator", "indextts_narrator")
+        write(folder / "config.json", "{}")
+        check_schema("indextts_narrator")
+
+    def test_audio_preview_is_only_for_local_asset_urls(self):
+        audio = {"id": "ref-123", "kind": "audio", "url": "/assets/ref-123"}
+        self.assertEqual(server.with_preview(audio)["previewUrl"], "http://127.0.0.1:47831/assets/ref-123")
+        for asset in [dict(audio, kind="video"), dict(audio, url="https://example.invalid/other"),
+                      dict(audio, id="../file", url="/assets/../file"), dict(audio, url="/assets/other")]:
+            self.assertNotIn("previewUrl", server.with_preview(asset))
+
+    def test_reference_contract(self):
+        args = {"text": "新文案", "voice": "qwen3_clone", "referenceAssetId": "clip-1", "referenceText": "原声"}
+        method, path, body = server.prepare_request("synthesize_voice", args)
+        self.assertEqual((method, path, json.loads(body)), ("POST", "/api/voice", args))
+        index = {"text": "新文案", "voice": "indextts_narrator", "referenceAssetId": "clip-1", "style": "warm"}
+        self.assertEqual(json.loads(server.prepare_request("synthesize_voice", index)[2]), index)
+        for invalid in ("", "../x", "a/b", "a\\b", "https://host/a", "/var/a", "%2e", ["a"]):
+            with self.subTest(invalid=invalid), self.assertRaises(server.ToolError):
+                server.prepare_request("synthesize_voice", dict(args, referenceAssetId=invalid))
+        for invalid in (" ", "字" * 301, None, "a\0b"):
+            with self.assertRaises(server.ToolError):
+                server.prepare_request("synthesize_voice", dict(args, referenceText=invalid))
+
+        # Exercise adapter parsing only. No imports of inference packages.
+        root = server.ROOT / "evidence"
+        sample = root / "voice.wav"
+        payload = json.dumps({"text": args["text"], "referenceText": args["referenceText"]})
+        self.assertEqual(narration_input("qwen3_clone", payload, sample, root), ("新文案", "原声"))
+        self.assertEqual(narration_input("indextts_narrator", "旁白", sample, root), ("旁白", None))
+        self.assertEqual(narration_input("qwen3_narrator", "旁白", None, root), ("旁白", None))
+        for raw, reference in [(payload, None), ("{}", sample), ("旁白", sample), (payload, root.parent / "API.md")]:
+            with self.assertRaises(ValueError):
+                narration_input("qwen3_clone", raw, reference, root)
+
+    def test_synthesis_timeout(self):
+        self.assertEqual(server.synthesis_timeout("1200"), 1260)
+        for invalid in ("", "0", "-1", "1.5", "2147484", "bad"):
+            self.assertEqual(server.synthesis_timeout(invalid), 960)
+
     def test_voice_and_story(self):
         for name in ("create_story", "synthesize_voice"):
             for args in ({}, {"text": " \n"}, {"text": 1}, {"text": "文", "target": "x"}):
@@ -185,7 +315,8 @@ class RequestTests(unittest.TestCase):
         text = "雨停了。先听一听，屋檐还在滴水。别急——等那盏灯亮起来，我们就出发。"
         for args in ({"text": text}, {"text": text, "voice": "xiao_ya", "speed": 1.5},
                      {"text": text, "voice": "qwen3_narrator", "style": "neutral"},
-                     {"text": text, "voice": "indextts_narrator", "style": "warm"}):
+                     {"text": text, "voice": "qwen3_narrator", "style": "warm"},
+                     {"text": text, "voice": "indextts_narrator", "style": "tense"}):
             method, path, body = server.prepare_request("synthesize_voice", args)
             self.assertEqual((method, path, json.loads(body)), ("POST", "/api/voice", args))
         for speed in (0.74, 1.51, False, "1.0", float("inf")):

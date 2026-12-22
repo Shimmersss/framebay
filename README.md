@@ -10,7 +10,7 @@ NAS 挂载点为 `<项目目录>`。代码和数据在 NAS，Node、Chrome、FFm
 
 ### 只读检查
 
-从项目根目录运行。前两条测试无需主服务，分别检查模板和配音的 HTTP 处理、分镜、媒体边界与混音计划，以及 MCP 子进程协议、请求构造与参数边界。最后一组命令需要已有服务，正常应各返回 HTTP 200，不打印工程或素材内容。
+从项目根目录运行。前两条测试无需主服务，使用本机 FFmpeg 和 ffprobe，在本工作树的 `data/verify-catalog-*`、`data/verify-mcp-catalog-*` 和 `data/verify-reference-*` 保留独立样例，不写当前工程或用户素材库。分别检查模板和配音的 HTTP 处理、分镜、媒体边界与混音计划，以及 MCP 子进程协议、请求构造与参数边界。最后一组命令需要已有服务，正常应各返回 HTTP 200，不打印工程或素材内容。
 
 ```sh
 node --test tests/*.mjs
@@ -46,9 +46,18 @@ cd "<项目目录>" && bash '启动工作站.command'
 
 ## 本地配音与就绪检查
 
-先用 `GET /api/voices` 或 MCP `list_voices` 查询各音色的 `available` 和 `styles`。检查只读取依赖路径，不加载模型。通过 `voice` 选引擎和音色，默认沿用 Piper 超文（`chaowen`），也可用小雅（`xiao_ya`）。目前仅开放 `neutral`，`warm` 预留至模型验证后。合成失败会直接报错，原有配音仍可使用。
+单镜、全部文案和「文案成片 → 同步生成旁白」共用音色设置。下拉菜单显示版本，未就绪的选项不可选，展开「查看未就绪原因」可检查缺少的文件或标记。部署后点「刷新音色状态」。AI 通过 `GET /api/voices` 或 MCP `list_voices` 查询同一目录。
 
-**Qwen3（`qwen3_narrator`）和 IndexTTS（`indextts_narrator`）模型尚未就绪。** 现有安装脚本只准备 Piper。新音色分别要求 NAS 项目内存在可读的 `data/tts/<音色 ID>.ready`、可执行的 `data/tts/venv/bin/python3` 和可读的 `tts/synthesize.py`。由模型部署方验证模型后设置标记。主服务只调用固定入口，文案只走标准输入，输出路径由服务生成。Piper 子进程限时 90 秒，新引擎限时 600 秒。所有引擎共用一个配音名额，忙时拒绝新请求。
+| 音色 | 用法 |
+| --- | --- |
+| Piper 超文（默认 `chaowen`）、小雅（`xiao_ya`） | 自然风格，沿用旧工程和配音。 |
+| Qwen3 1.7B CustomVoice 8-bit（`qwen3_narrator`） | 固定中文女声 Serena，选自然、温暖或有张力。0.6B 已移出目录，不会回退。 |
+| Qwen3 1.7B Base 8-bit（`qwen3_clone`） | 选择参考音频并填写原声的逐字转写，使用自然风格。 |
+| IndexTTS 2.0 Standard GPT 8-bit（`indextts_narrator`） | 默认使用本地自生成 Piper 超文，也可选择参考音频。无需转写，支持三种风格。 |
+
+**仅使用本地自生成、本人自有或明确获授权的声音。** 从「导入」添加 3–15 秒的清晰人声，在「参考音频」中选取并试听，时长不符的音频不可选。更换参考后重新填写转写。生成后可在「配音轨」试听，成功的配音自动挂载并保存，失败不替换原配音。服务仅在本机处理素材和文案。Qwen 模型采用 [Apache-2.0](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base)，IndexTTS 受 [bilibili 模型许可](https://github.com/index-tts/index-tts/blob/main/LICENSE)约束，商用需复核。模型许可不代替声音授权。
+
+安装脚本只准备 Piper。神经引擎的权重、就绪标记及验收方法见[适配器说明](tts/README.md)。一次只处理一条配音。Piper 子进程限时 90 秒，神经引擎默认 900 秒，可用 `FRAMEBAY_TTS_TIMEOUT_SECONDS` 配置。
 
 可在工作树根目录用现有 NAS 模型做离线回归。以下命令通过生产 HTTP 处理器生成两条真实配音，WAV 和元数据保留在本工作树的 `data/verify-voice-*/data/assets/`，不监听端口，不写当前工程。
 
@@ -90,8 +99,8 @@ FRAMEBAY_VERIFY_PIPER="<项目目录>/data/models" node --test tests/voice-api.m
 | `list_project_templates` | `{}` | 只读模板列表，取 `id` 为 `signal-study` 的 `project` 即可编辑，无需素材 |
 | `list_assets` | `{}` | 只读素材 ID、类型、时长等 |
 | `create_story` | `text`，可选 `style`、`ratio` | 返回分镜工程，不保存。网页的「生成并替换时间线」另有自动保存步骤 |
-| `list_voices` | `{}` | 只读音色 ID、名称、引擎、就绪状态和支持的风格 |
-| `synthesize_voice` | `text`，可选 `voice`、`style`、`speed` | 写入新音频素材，返回其 ID |
+| `list_voices` | `{}` | 只读音色、版本、就绪原因、许可、风格和参考要求 |
+| `synthesize_voice` | `text`，按音色选填 `voice`、`style`、`speed`、`referenceAssetId`、`referenceText` | 写入新音频素材，返回其 ID 和本机试听链接 |
 | `save_project` | 完整工程 | **覆盖当前工程**，调用前先核对最新内容并确认允许覆盖 |
 | `submit_render` | 完整工程 | 排队生成 MP4，返回任务 ID，不保存工程 |
 | `get_job` | `id` | 只读状态及进度，`done` 时将相对 `url` 接到本机服务地址，`error` 时查看错误 |

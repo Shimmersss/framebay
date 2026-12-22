@@ -4,20 +4,48 @@
 
 | 音色 ID | 模型与运行时 | 风格 |
 | --- | --- | --- |
-| `qwen3_narrator` | Qwen3-TTS 12Hz 0.6B CustomVoice 4-bit，`mlx-audio` 0.6.12，预设中文音色 Vivian | `neutral`。0.6B 在运行时忽略指令，CLI 会拒绝 `warm`。 |
-| `indextts_narrator` | IndexTTS 2.0 Standard，GPT 8-bit，`solar2ain/mlx-indextts` 0.2.0 源码 API。语音生成走 MLX，参考音频编码走 PyTorch CPU。 | `neutral` 使用参考音频本身的风格。`warm` 需独立试听验收，当前 CLI 会拒绝。 |
+| `qwen3_narrator` | [Qwen3 1.7B CustomVoice 8-bit](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit)，MLX Audio 0.6.12，固定 Serena 和 Chinese。 | 自然、温暖、有张力分别使用 [QWEN_INSTRUCTIONS](synthesize.py) 的完整指令。 |
+| `qwen3_clone` | [Qwen3 1.7B Base 8-bit](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit)，MLX Audio 0.6.12，中文，必须提供参考音频和转写。 | 仅自然。使用 `generate(lang_code="Chinese", ref_audio=..., ref_text=...)`，不传 `voice` 或 `instruct`。 |
+| `indextts_narrator` | [IndexTTS 2.0 Standard GPT 8-bit](https://huggingface.co/vanch007/mlx-indextts2-standard-8bit)，mlx-indextts 0.2.0。MLX 生成，PyTorch CPU 编码本地参考音频。 | 可选参考，无需转写。使用下表的 `emotion` 和 `emo_alpha`。 |
 
-此次环境和权重部署被沙盒审批阻断，以上两条路径已查阅源码，真实合成待验证。相关上游资料见 [Qwen 模型](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-4bit)、[MLX-Audio 0.6.12 的 Qwen 实现](https://github.com/Blaizzy/mlx-audio/blob/v0.6.12/mlx_audio/tts/models/qwen3_tts/qwen3_tts.py#L2023)、[IndexTTS 2.0 8-bit 转换记录](https://huggingface.co/vanch007/mlx-indextts2-standard-8bit)、[IndexTTS 2.0 Python 实现](https://github.com/solar2ain/mlx-indextts/blob/main/mlx_indextts/generate_v2.py)。
+0.6B 已移出适配器和服务目录，保留已有文件和历史配音。两条 Qwen 路径只接受各自的 1.7B 8-bit 配置，缺失或加载失败即报错。模型许可见 Qwen 的 [Base 模型卡](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base)和 [CustomVoice 模型卡](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice)，均为 Apache-2.0。IndexTTS 受 [bilibili 模型许可](https://github.com/index-tts/index-tts/blob/main/LICENSE)约束，商用需复核。
+
+| 风格 ID | 中文名 | IndexTTS 权重 | emo_alpha |
+| --- | --- | --- | --- |
+| `neutral` | 自然 | calm 0.7 | 0.6 |
+| `warm` | 温暖 | happy 0.18、calm 0.70 | 0.55 |
+| `tense` | 有张力 | melancholic 0.25、calm 0.60、afraid 0.10 | 0.55 |
+
+## 参考音频边界
+
+仅用本地自生成、本人自有或明确获授权的样本。HTTP 和 MCP 只接收 `referenceAssetId`，主服务按 ID 查找登记在 `data/assets` 的音频文件，拒绝路径和符号链接，核对登记时长，再用本机 FFmpeg 以单声道 24 kHz PCM 解码核对采样时长。两项均须在 3–15 秒内。
+
+内部 CLI 的 `--reference-audio` 只接收主服务解析的素材绝对路径，并再次检查当前项目的素材目录。Qwen 克隆从 stdin 接收 UTF-8 JSON 对象 `{"text":"新文案","referenceText":"音频原文"}`，每项均需 1–300 字。其他音色维持纯文本 stdin。IndexTTS 参考音频直接传给 `reference_audio`，非 WAV 先用 FFmpeg 转为进程临时 WAV，正常结束时释放。自选参考只记录素材 ID，不另建素材，不保存转写，也不将文案或素材发往外部服务。
+
+## 加载、预热与复核
+
+每次只顺序读取本次模型的权重。适配器在构造模型时临时接管 `mx.load` 的 safetensors 路径，按 8 MiB 块读入 `BytesIO`，逐文件求值并释放缓冲区。MLX 0.33.0 的[文件流加载实现](https://github.com/ml-explore/mlx/blob/v0.33.0/python/src/load.cpp#L174-L186)在返回前对每个数组执行求值。IndexTTS 的小型 PyTorch 检查点和 MaskGCT 也从内存加载，W2V-BERT 使用 Transformers 5.27.1 的 `disable_mmap=True` 整文件读取。预热阶段执行 `mx.eval` 和 `mx.synchronize`，IndexTTS 同时缓存参考音频的条件特征。内存峰值会包含当前权重文件的临时副本。
+
+仅 IndexTTS 在导入 MLX 前默认设置 `MLX_MAX_OPS_PER_BUFFER=10` 和 `MLX_MAX_MB_PER_BUFFER=20`，已有环境值优先。参见 MLX 0.33.0 的[变量定义](https://github.com/ml-explore/mlx/blob/v0.33.0/mlx/utils.h#L168-L176)和[Metal 提交条件](https://github.com/ml-explore/mlx/blob/v0.33.0/mlx/backend/metal/device.cpp#L560-L565)。保留 6 GiB MLX 内存指导值。仅在正常 macOS 会话中复测耗时、峰值与 GPU 超时。stderr 的 `load` 包含权重读取，`warmup` 包含预热，`synth` 记录生成，另保留 `load_and_synth`。服务的神经引擎子进程默认限时 900 秒，`FRAMEBAY_TTS_TIMEOUT_SECONDS` 接受 1–2147483 的十进制整数秒。
+
+对照 NAS 的 `data/tts/venv/lib/python3.12/site-packages/`，升级依赖时复核以下入口。
+
+- `mlx/include/mlx/utils.h:182–190` 读取两个缓冲区环境变量，`mlx/include/mlx/version.h:7–9` 标明版本。
+- `mlx/core/__init__.pyi:3415–3435,4657` 和 `mlx/nn/layers/base.py:175–177` 定义文件流加载、求值和按路径加载模块权重。
+- `mlx_audio/utils.py:184–209,480–517` 及 `mlx_audio/tts/models/qwen3_tts/qwen3_tts.py:2155–2218,2963–2975` 处理主权重、指令和语音分词器。
+- `mlx_audio/tts/models/qwen3_tts/qwen3_tts.py:179–182,215–241,1185–1195,1297–1329` 和同目录 `speech_tokenizer.py:1104–1106` 确认 Base 专用参数、参考音频加载和编码器。若缺编码器，适配器直接拒绝，避免跳过带转写的克隆分支。
+- `mlx_indextts/generate_v2.py:214–238,261–397,513–519,582–646,699–714,780–785,801–825` 对应 vq2emb、情绪矩阵、辅助模型、三个 MLX 模块、参考音频缓存和情绪混合。适配器覆盖该版本的私有初始化方法。
+- `torch/serialization.py:1317–1331`、`safetensors/torch.py:363–387` 和 `transformers/modeling_utils.py:3967,4609–4612` 对应内存流、bytes 和关闭 mmap 的加载路径。
 
 ## NAS 上的环境与权重
 
-在具备 NAS 写权限、联网下载和 Metal 的正常 macOS 会话中准备。使用既有 ARM64 Python 3.12、`uv` 和 FFmpeg。预计 NAS 占用 8–12 GB，包含模型、辅助权重、venv 与下载缓存。开工前用 `df -h <NAS>` 核对余量，保留整个 `data/tts/` 和本轮试听目录。
+已有环境直接复用。以下是缺失时的部署参考，仅在具备 NAS 写权限、联网下载和 Metal 的正常 macOS 会话中准备。使用既有 ARM64 Python 3.12、`uv` 和 FFmpeg。两套 Qwen3 1.7B 和 IndexTTS 主权重合计约 9 GB，另需辅助权重、venv 与缓存空间。开工前用 `df -h <NAS>` 核对余量，保留整个 `data/tts/` 和本轮试听目录。
 
 ```sh
 set -e
 NAS='<项目目录>'
 TTS="$NAS/data/tts"
-SAMPLES="$NAS/data/tts-audition-cd015a1dad"
+SAMPLES="$NAS/data/tts-audition-$(date +%Y%m%d-%H%M%S)"
 df -h <NAS>
 mkdir -p "$TTS" "$TTS/cache/tmp" "$TTS/models" "$SAMPLES"
 export UV_CACHE_DIR="$TTS/cache/uv"
@@ -29,13 +57,15 @@ export XDG_CACHE_HOME="$TTS/cache"
 export UV_PYTHON_DOWNLOADS=never
 test -x "$TTS/venv/bin/python3" || uv venv --python 3.12 "$TTS/venv"
 uv pip install --python "$TTS/venv/bin/python3" --link-mode copy --index-url https://pypi.org/simple \
-  'mlx-audio==0.6.12' 'mlx-indextts[v2] @ git+https://github.com/solar2ain/mlx-indextts.git'
+  'mlx==0.33.0' 'mlx-audio==0.6.12' 'transformers==5.27.1' \
+  'mlx-indextts[v2] @ git+https://github.com/solar2ain/mlx-indextts.git@c25a3dbb0e3a2cbb6ee0bcbccb768b59098ff29a'
 uv pip freeze --python "$TTS/venv/bin/python3" > "$SAMPLES/installed.txt"
 
 HF="$TTS/venv/bin/hf"
-"$HF" download mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-4bit \
-  --revision 08c72cad5e2fd0f41730c8bd1f28149585e46361 \
-  --local-dir "$TTS/models/Qwen3-TTS-12Hz-0.6B-CustomVoice-4bit"
+for variant in CustomVoice Base; do
+  model="Qwen3-TTS-12Hz-1.7B-$variant-8bit"
+  "$HF" download "mlx-community/$model" --local-dir "$TTS/models/$model"
+done
 "$HF" download vanch007/mlx-indextts2-standard-8bit \
   --local-dir "$TTS/models/mlx-indextts2-standard-8bit"
 ASSETS="$TTS/cache/index-assets"
@@ -47,23 +77,40 @@ ASSETS="$TTS/cache/index-assets"
   --local-dir "$ASSETS/funasr/campplus"
 ```
 
-IndexTTS 的参考音频固定为 `data/tts/indextts_reference.wav`。可用本任务工作树 `data/tts-audition-cd015a1dad/indextts_reference.wav` 内的自生成 Piper 超文 WAV，参考句与验收句不同。保留原合成文件及来源。其他可接受来源为获授权的公开样例。
+IndexTTS 未指定参考素材时，默认参考音频为 `data/tts/indextts_reference.wav`。沿用本地自生成的 Piper 超文 WAV，参考句与验收句不同。保留原合成文件及来源。
 
 ## 顺序验收
 
-以执行命令的仓库根目录为起点。两个引擎逐一运行并分别保留日志。每轮使用同一句文案。
+以执行命令的仓库根目录为起点。CLI 直接检查 NAS 资源，无需就绪标记，可先验收再发布。使用新目录保留日志。两个引擎逐一运行并分别保留日志。每轮使用同一句文案。
 
 ```sh
+TTS='<项目目录>/data/tts'
+mkdir -p "$PWD/data"
+SAMPLES="$(mktemp -d "$PWD/data/tts-audition-XXXXXXXX")" || exit 1
 TEXT='雨停了。先听一听，屋檐还在滴水。别急——等那盏灯亮起来，我们就出发。'
 for voice in qwen3_narrator indextts_narrator; do
-  audio="$SAMPLES/$voice-neutral.wav"
-  printf '%s\n' "$TEXT" | "$TTS/venv/bin/python3" -B tts/synthesize.py \
-    --voice "$voice" --style neutral --speed 1 --output "$audio" \
-    > "$SAMPLES/$voice-neutral.log" 2>&1 || continue
-  ffprobe -v error -show_entries stream=codec_name,sample_rate,channels:format=duration,size \
-    -of default=nw=1 "$audio"
-  ffmpeg -hide_banner -nostdin -i "$audio" -af astats -f null - 2>&1 | grep -E 'RMS level|Peak level'
+  for style in neutral warm tense; do
+    audio="$SAMPLES/$voice-$style.wav"
+    printf '%s\n' "$TEXT" | "$TTS/venv/bin/python3" -B tts/synthesize.py \
+      --voice "$voice" --style "$style" --speed 1 --output "$audio" \
+      > "$SAMPLES/$voice-$style.log" 2>&1 || continue
+    ffprobe -v error -show_entries stream=codec_name,sample_rate,channels:format=duration,size \
+      -of default=nw=1 "$audio"
+    ffmpeg -hide_banner -nostdin -i "$audio" -af astats -f null - 2>&1 | grep -E 'RMS level|Peak level'
+  done
 done
 ```
 
-检查每个 WAV 的大小、时长和音频信号，并逐字试听。仅在相应引擎实际合成成功后创建 `data/tts/qwen3_narrator.ready` 或 `data/tts/indextts_narrator.ready`。就绪还要求 `data/tts/venv/bin/python3` 可执行。
+复验自选参考时，从当前项目 `data/assets` 选一条符合上述要求的音频，核对真实 ID、扩展名和逐字转写。以下命令接续上面的环境变量，使用本地 stdin，不把转写写入命令行参数。
+
+```sh
+REF="$PWD/data/assets/sample-id.wav"  # 替换为已登记的实际音频
+printf '%s\n' '{"text":"雨停了。先听一听。","referenceText":"早晨的街道很安静。"}' |
+  "$TTS/venv/bin/python3" -B tts/synthesize.py --voice qwen3_clone --style neutral --speed 1 \
+    --reference-audio "$REF" --output "$SAMPLES/clone.wav" > "$SAMPLES/clone.log" 2>&1
+printf '%s\n' "$TEXT" |
+  "$TTS/venv/bin/python3" -B tts/synthesize.py --voice indextts_narrator --style warm --speed 1 \
+    --reference-audio "$REF" --output "$SAMPLES/index-ref.wav" > "$SAMPLES/index-ref.log" 2>&1
+```
+
+检查每个 WAV 的大小、时长和信号，并逐字试听。仅在相应路径真实合成通过后，由部署方设置独立的 `data/tts/qwen3_narrator.ready`、`data/tts/qwen3_clone.ready` 或 `data/tts/indextts_narrator.ready`。服务要求 Python 可执行、适配器可读、[清单](catalog.json)中的对应资源齐全。Qwen 检查型号、量化配置与 Serena 或克隆编码器。如果就绪记录的 `model_revision=<40 位提交号>` 和模型目录下 `.cache/huggingface/download/model.safetensors.metadata` 首行均有版本号，两者必须一致。现有 0.6B 验收记录与 1.7B 不符时，请在验收通过后更新标记并保留原证据。CLI 验收不依赖标记。

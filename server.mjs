@@ -9,6 +9,7 @@ import { extname, join, resolve } from 'node:path'
 import { runtime } from './runtime.mjs'
 import { render } from './render.mjs'
 import { validate, demo, story, str, num, check } from './web/project.js'
+import catalog from './tts/catalog.json' with { type: 'json' }
 import { listProjectTemplates } from './templates.mjs'
 const port = 47831,
   host = '127.0.0.1:' + port,
@@ -117,21 +118,68 @@ async function register(id, file, name, voiceInfo) {
   return a
 }
 const voices = [
-  { id: 'chaowen', label: '超文', engine: 'piper', styles: ['neutral'] },
-  { id: 'xiao_ya', label: '小雅', engine: 'piper', styles: ['neutral'] },
-  { id: 'qwen3_narrator', label: 'Qwen3 旁白', engine: 'qwen3', styles: ['neutral'] },
-  { id: 'indextts_narrator', label: 'IndexTTS 旁白', engine: 'indextts', styles: ['neutral'] },
-]
+  { id: 'chaowen', label: '超文', engine: 'piper', version: 'medium INT8',
+    license: '超文模型由小雅微调，商用前请复核模型卡和数据授权。' },
+  { id: 'xiao_ya', label: '小雅', engine: 'piper', version: 'medium INT8',
+    license: '小雅训练数据限非商业用途。' },
+  { id: 'qwen3_narrator', label: catalog.qwen.qwen3_narrator.speaker + ' 旁白', speaker: catalog.qwen.qwen3_narrator.speaker, engine: 'qwen3', version: '1.7B CustomVoice 8-bit',
+    license: 'Apache-2.0' },
+  { id: 'qwen3_clone', label: '音色克隆', engine: 'qwen3', version: '1.7B Base 8-bit',
+    license: 'Apache-2.0', supportsReference: true, requiresReference: true, requiresReferenceText: true },
+  { id: 'indextts_narrator', label: '情绪旁白', engine: 'indextts', version: '2.0 Standard GPT 8-bit',
+    license: '受 bilibili 模型许可约束，商用需复核。', supportsReference: true },
+].map((voice) => ({
+  supportsReference: false, requiresReference: false, requiresReferenceText: false, ...voice,
+}))
 const python = 'data/tts/venv/bin/python3'
 const synthesize = 'tts/synthesize.py'
 const requireRuntime = createRequire(join(runtime, 'package.json'))
 
 async function requireFile(path, mode = fs.constants.R_OK) {
   await fs.promises.access(path, mode)
-  check((await fs.promises.stat(path)).isFile(), '缺少配音文件')
+  const stat = await fs.promises.stat(path)
+  check(stat.isFile(), '缺少配音文件')
+  return stat
 }
 
-async function voiceAvailable({ id, engine }) {
+async function requireWeights(root, files) {
+  await Promise.all(files.map(async (file) => {
+    check((await requireFile(join(root, file))).size > 0, '配音文件为空')
+  }))
+}
+
+async function requireQwen(id) {
+  const variant = catalog.qwen[id]
+  const dir = join('data/tts/models', variant.dir)
+  const config = JSON.parse(await fs.promises.readFile(join(dir, 'config.json'), 'utf8'))
+  check(config.tts_model_type === variant.type && config.tts_model_size === '1b7' &&
+    config.quantization?.bits === 8, 'Qwen3 型号不匹配')
+  await requireWeights(dir, catalog.qwenFiles)
+  if (id === 'qwen3_clone') {
+    const tokenizer = JSON.parse(await fs.promises.readFile(join(dir, 'speech_tokenizer/config.json'), 'utf8'))
+    check(config.speaker_encoder_config && tokenizer.encoder_config, '缺少克隆编码器')
+  } else {
+    check(Number.isInteger(config.talker_config?.spk_id?.[variant.speaker.toLowerCase()]), '缺少 ' + variant.speaker)
+  }
+}
+
+async function checkQwenRevision(id, marker) {
+  const record = await fs.promises.readFile(marker, 'utf8')
+  const verified = /^model_revision=([0-9a-f]{40})$/m.exec(record)?.[1]
+  if (!verified) return
+  const metadata = join('data/tts/models', catalog.qwen[id].dir,
+    '.cache/huggingface/download/model.safetensors.metadata')
+  const info = await fs.promises.readFile(metadata, 'utf8').catch((error) => {
+    if (error.code === 'ENOENT') return ''
+    throw error
+  })
+  const actual = info.split(/\r?\n/, 1)[0]
+  check(!/^[0-9a-f]{40}$/.test(actual) || actual === verified, '模型版本不匹配')
+}
+
+async function voiceDetails(voice) {
+  const { id, engine } = voice
+  let reason = '缺少 Piper 运行库或音色文件'
   try {
     if (engine === 'piper') {
       const dir = 'data/models/vits-piper-zh_CN-' + id + '-medium-int8'
@@ -145,24 +193,95 @@ async function voiceAvailable({ id, engine }) {
         ...files.map((name) => requireFile(join(dir, name))),
       ])
     } else {
-      await Promise.all([
-        requireFile('data/tts/' + id + '.ready'),
-        requireFile(python, fs.constants.X_OK),
-        requireFile(synthesize),
-      ])
+      reason = '缺少本地 Python 环境或配音适配器'
+      await Promise.all([requireFile(python, fs.constants.X_OK), requireFile(synthesize)])
+      if (engine === 'qwen3') {
+        reason = voice.version + ' 权重、分词器或配置不完整'
+        await requireQwen(id)
+      } else {
+        reason = '权重、辅助文件或默认参考音频不完整'
+        await Promise.all([
+          requireWeights(join('data/tts/models', catalog.index), catalog.indexFiles),
+          requireWeights('data/tts', catalog.indexAssets),
+        ])
+      }
+      reason = '尚未完成本机验收，验收后请刷新音色状态'
+      const marker = 'data/tts/' + id + '.ready'
+      await requireFile(marker)
+      if (engine === 'qwen3') {
+        reason = '验收记录与 ' + voice.version + ' 权重版本不匹配，请重新验收'
+        await checkQwenRevision(id, marker)
+      }
     }
-    return true
+    reason = ''
   } catch {
-    return false
+    // Return only the failed prerequisite, never local paths or raw OS errors.
   }
+  const available = !reason
+  const expressive = available && (id === 'qwen3_narrator' || engine === 'indextts')
+  const styles = expressive ? Object.keys(catalog.styleLabels) : ['neutral']
+  const styleLabels = Object.fromEntries(styles.map((s) => [s, catalog.styleLabels[s]]))
+  return { ...voice, available, reason, styles, styleLabels }
 }
 
 async function listVoices() {
-  return {
-    voices: await Promise.all(
-      voices.map(async (v) => ({ ...v, available: await voiceAvailable(v) })),
-    ),
+  return { voices: await Promise.all(voices.map(voiceDetails)) }
+}
+
+export function neuralTimeoutMs(seconds = process.env.FRAMEBAY_TTS_TIMEOUT_SECONDS) {
+  return /^[0-9]{1,7}$/.test(seconds) && +seconds > 0 && +seconds <= 2147483
+    ? +seconds * 1000 : 900000
+}
+
+export function voiceAsset(selected, style, text, referenceAssetId) {
+  const { engine, id: voiceId, label } = selected
+  const prefix = engine === 'piper' ? label + ' · Piper'
+    : engine === 'indextts' ? 'IndexTTS' : voiceId === 'qwen3_clone' ? 'Qwen3 · 克隆' : 'Qwen3'
+  const name = [prefix, catalog.styleLabels[style], [...text.trim()].slice(0, 16).join('')].join(' · ')
+  return { name, engine, voiceId, style, ...(referenceAssetId ? { referenceAssetId } : {}) }
+}
+
+export async function referenceFile(id, library = assets) {
+  check(typeof id === 'string' && /^[A-Za-z0-9_~-][A-Za-z0-9_.~-]*$/.test(id),
+    '参考音频必须使用素材 ID，不能使用路径或网址')
+  const asset = library.get(id)
+  check(asset && asset.id === id, '参考音频素材不存在，请先导入')
+  check(asset.kind === 'audio', '参考素材必须是音频')
+  const ext = typeof asset.file === 'string' ? extname(asset.file) : ''
+  check(formats[ext]?.startsWith('audio/') && asset.file === 'data/assets/' + id + ext,
+    '参考音频路径超出素材库')
+  const path = resolve(asset.file)
+  const real = await fs.promises.realpath(path).catch(() => null)
+  check(real, '参考音频文件不存在或无法读取')
+  check(real === path && (await fs.promises.lstat(path)).isFile(), '参考音频不能使用链接或素材库外的文件')
+  const lengthError = '参考音频时长必须为 3–15 秒'
+  check(Number.isFinite(asset.duration) && asset.duration >= 3 && asset.duration <= 15, lengthError)
+  // Bound decode time and output. Validate samples too, independent of container metadata.
+  let pcm
+  try {
+    const { stdout } = await promisify(execFile)('ffmpeg', [
+      '-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'file',
+      '-format_whitelist', 'wav,ogg,mp3,mov,aac', '-i', path, '-map', '0:a:0',
+      '-t', '16', '-ac', '1', '-ar', '24000', '-f', 's16le', 'pipe:1',
+    ], { timeout: 20000, encoding: 'buffer', maxBuffer: 1024 * 1024 })
+    pcm = stdout
+  } catch {
+    throw Error('参考音频无法解码，请检查音频文件与本地 FFmpeg')
   }
+  check(pcm.length, '参考音频没有可解码的采样')
+  check(pcm.length >= 3 * 48000 && pcm.length <= 15 * 48000, lengthError)
+  return path
+}
+
+export function voiceWorkerInput(selected, input, file, reference) {
+  const { text, style = 'neutral', speed = 1, referenceText } = input
+  if (selected.engine === 'piper')
+    return { args: ['voice.mjs', selected.id, String(speed), file], stdin: text }
+  const args = [synthesize, '--voice', selected.id, '--style', style,
+    '--speed', String(speed), '--output', resolve(file)]
+  if (reference) args.push('--reference-audio', reference)
+  const stdin = selected.requiresReferenceText ? JSON.stringify({ text, referenceText }) : text
+  return { args, stdin }
 }
 
 let activeVoice = false,
@@ -173,53 +292,63 @@ async function voice(input) {
       typeof input === 'object' &&
       !Array.isArray(input) &&
       Object.keys(input).every((k) =>
-        ['text', 'voice', 'style', 'speed'].includes(k),
+        ['text', 'voice', 'style', 'speed', 'referenceAssetId', 'referenceText'].includes(k),
       ),
-    '只接受 text、voice、style 和 speed',
+    '只接受 text、voice、style、speed、referenceAssetId 和 referenceText',
   )
-  const { text, voice = 'chaowen', style = 'neutral', speed = 1 } = input
-  const selected = voices.find((v) => v.id === voice)
-  check(str(text, 300).trim() && selected, '需要有效的文案与音色')
+  const selected = voices.find((v) => v.id === (input.voice === undefined ? 'chaowen' : input.voice))
+  check(selected, '需要有效的音色')
+  const engine = { piper: 'Piper', qwen3: 'Qwen3', indextts: 'IndexTTS' }[selected.engine]
+  try {
+    return await synthesizeVoice(selected, input)
+  } catch (error) {
+    const reason = error.code ? '本地文件读写失败，请检查工作站日志' : error.message
+    throw Error(engine + ' ' + selected.label + ' · ' + reason)
+  }
+}
+
+async function synthesizeVoice(selected, input) {
+  const { text, style = 'neutral', speed = 1 } = input
+  check(str(text, 300).trim(), '需要有效的文案')
   num(speed, 0.75, 1.5)
-  check(selected.styles.includes(style), selected.label + ' 不支持此配音风格')
+  check(typeof style === 'string' && Object.hasOwn(catalog.styleLabels, style), '无效的配音风格')
+  if (selected.engine === 'piper' || selected.requiresReferenceText)
+    check(style === 'neutral', '不支持此配音风格，仅支持自然')
+  const { referenceAssetId, referenceText } = input
+  check(selected.supportsReference || referenceAssetId === undefined, '该音色不支持参考音频')
+  check(!selected.requiresReference || referenceAssetId, '音色克隆需要参考音频素材 ID')
+  if (selected.requiresReferenceText)
+    check(typeof referenceText === 'string' && referenceText.trim() && !referenceText.includes('\0') &&
+      [...referenceText].length <= 300, '请填写参考转写，须为参考音频的原文，最多 300 字')
+  else check(referenceText === undefined, '该音色不接受参考转写')
   check(!activeVoice, '有配音正在生成，请稍后重试')
   activeVoice = true
   try {
-    check(
-      await voiceAvailable(selected),
-      selected.label + ' 未就绪，请检查本地模型与运行环境',
-    )
+    const reference = referenceAssetId === undefined ? null : await referenceFile(referenceAssetId)
+    const { styles, available, reason } = await voiceDetails(selected)
+    check(available, '未就绪，' + reason)
+    check(styles.includes(style), '不支持此配音风格')
     const id = randomUUID(),
       file = 'data/assets/' + id + '.wav',
       piper = selected.engine === 'piper'
-    const args = piper
-      ? ['voice.mjs', voice, String(speed), file]
-      : [
-          synthesize,
-          '--voice', voice,
-          '--style', style,
-          '--speed', String(speed),
-          '--output', resolve(file),
-        ]
+    const { args, stdin } = voiceWorkerInput(selected, input, file, reference)
     await new Promise((ok, fail) => {
       const proc = spawn(piper ? process.execPath : resolve(python), args, {
-        timeout: piper ? 90000 : 600000,
+        timeout: piper ? 90000 : neuralTimeoutMs(),
         killSignal: 'SIGKILL',
-        stdio: ['pipe', 'ignore', 'ignore'],
+        stdio: ['pipe', 'ignore', piper ? 'ignore' : 'inherit'],
       })
-      proc.on('error', () => fail(Error(selected.label + ' 启动失败')))
+      proc.on('error', () => fail(Error('启动失败')))
       proc.on('close', (code) => {
         if (code === 0) ok()
-        else if (proc.killed) fail(Error(selected.label + ' 配音超时'))
-        else fail(Error(selected.label + ' 配音失败，请检查中文文案与模型'))
+        else if (proc.killed) fail(Error('配音超时'))
+        else fail(Error(selected.version + ' 配音失败，请检查模型与工作站日志'))
       })
       proc.stdin.on('error', () => {})
-      proc.stdin.end(text)
+      proc.stdin.end(stdin)
     })
-    return await register(id, file, selected.label + ' · ' + text.slice(0, 16), {
-      engine: selected.engine,
-      voiceId: selected.id,
-    })
+    const { name, ...metadata } = voiceAsset(selected, style, text, referenceAssetId)
+    return await register(id, file, name, metadata)
   } finally {
     activeVoice = false
   }

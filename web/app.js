@@ -13,7 +13,7 @@ const soundtrack = new PreviewAudio()
 import { paint } from './paint.js'
 import { readTemplates } from './templates.js'
 import { downloadableExport } from './export.js'
-import { readVoiceCatalog, readVoiceWaveformAudio, voiceRequest, voiceStyle } from './voices.js'
+import { readVoiceCatalog, readVoiceWaveformAudio, voicePickerView, voiceProgress, voiceRequest, voiceStatus, voiceStyle } from './voices.js'
 const $ = (id) => document.getElementById(id),
   icon = (n) => '<i data-lucide="' + n + '"></i>',
   icons = () => lucide.createIcons()
@@ -32,7 +32,7 @@ const modal = $('modal'),
   players = new Map(),
   undo = [],
   redo = [],
-  voiceSettings = { voice: 'chaowen', style: '', speed: 1 },
+  voiceSettings = { voice: 'chaowen', style: '', speed: 1, referenceAssetId: '', referenceText: '' },
   voicePickers = new WeakMap()
 let p,
   i = 0,
@@ -450,81 +450,127 @@ async function refreshVoices() {
 function mountVoicePicker(id, settings, updateActions) {
   const root = $(id)
   root.innerHTML = `
-    <label for="${id}Voice">引擎与音色</label>
+    <div class="voice-heading">
+      <label for="${id}Voice">引擎与音色</label>
+      <button type="button" id="${id}Refresh" class="soft">刷新音色状态</button>
+    </div>
     <select id="${id}Voice" aria-describedby="${id}Status"></select>
+    <details id="${id}Unavailable" class="hint" hidden>
+      <summary>查看未就绪原因</summary><ul></ul>
+    </details>
+    <div id="${id}ReferenceFields" hidden>
+      <label for="${id}Reference">参考音频</label>
+      <select id="${id}Reference" aria-describedby="${id}Rights"></select>
+      <div id="${id}Listen"></div>
+      <p class="hint" id="${id}Rights"><strong>声音授权</strong> · 模型许可不含声音授权。仅用本人自有或明确获授权的 3–15 秒清晰人声。</p>
+      <p class="hint review" id="${id}DefaultReference" hidden>默认参考为本地自生成的 Piper 超文样本，由小雅模型微调，商用前请复核模型卡和数据授权。</p>
+      <div id="${id}TranscriptField" hidden>
+        <label for="${id}Transcript">参考转写（必填）</label>
+        <textarea id="${id}Transcript" aria-describedby="${id}Status" rows="2" maxlength="300" placeholder="逐字填写参考音频中的原话"></textarea>
+      </div>
+    </div>
     <div class="row">
       <section id="${id}Styles" hidden>
         <label for="${id}Style">风格</label>
         <select id="${id}Style"></select>
       </section>
       <section>
-        ${field(id + 'Speed', '语速（0.75–1.5）', settings.speed, 'number', 'required min=".75" max="1.5" step="any"')}
+        ${field(id + 'Speed', '语速', settings.speed, 'number', 'title="语速 0.75–1.5" aria-label="语速 0.75–1.5" required min=".75" max="1.5" step="any"')}
       </section>
     </div>
     <p id="${id}Status" class="hint" role="status"></p>
-    <p id="${id}License" class="hint" hidden>小雅训练数据限非商业用途。</p>
-    <button type="button" id="${id}Refresh" class="soft">刷新音色状态</button>
+    <p id="${id}License" class="hint" hidden></p>
   `
   const choice = $(id + 'Voice'),
     stylePicker = $(id + 'Style'),
     speedInput = $(id + 'Speed'),
     status = $(id + 'Status'),
     refresh = $(id + 'Refresh')
-  const engines = new Map([
-    ['piper', 'Piper'],
-    ['qwen3', 'Qwen3-TTS'],
-    ['indextts', 'IndexTTS'],
-  ])
-  const styleLabels = new Map([['neutral', '自然'], ['warm', '温暖']])
-  const updateSpeed = () => {
-    speedInput.setAttribute('aria-invalid', String(!speedInput.validity.valid))
-    updateActions()
+  const reference = $(id + 'Reference'),
+    transcript = $(id + 'Transcript'),
+    license = $(id + 'License'),
+    unavailable = $(id + 'Unavailable')
+  const option = (item, selected) => {
+    const o = new Option(item.label, item.id, false, item.id === selected)
+    o.disabled = item.disabled
+    return o
   }
-  const update = () => {
+  const styleLabels = new Map([['neutral', '自然'], ['warm', '温暖'], ['tense', '有张力']])
+  const updateStatus = () => {
     const { state, voices, legacy } = voiceCatalog
     const voice = voices.find((v) => v.id === settings.voice)
-    const prompt = new Option('请选择引擎与音色', '', false, !voice)
-    prompt.disabled = true
-    choice.replaceChildren(
-      prompt,
-      ...voices.map((v) => {
-        const engine = engines.get(v.engine.toLowerCase()) ?? v.engine
-        const label = engine + ' · ' + v.label + (v.available ? '' : '（未就绪）')
-        return new Option(label, v.id, false, v === voice)
-      }),
-    )
-    choice.disabled = !voices.length
-    const style = voiceStyle(voice, settings.style)
-    stylePicker.replaceChildren(
-      ...(voice?.styles ?? []).map(
-        (s) => new Option(styleLabels.get(s) ?? s, s, false, s === style),
-      ),
-    )
-    $(id + 'Styles').hidden = !style
-    $(id + 'License').hidden = voice?.id !== 'xiao_ya'
-    refresh.disabled = state === 'loading'
-    refresh.textContent = state === 'error' ? '重试读取音色' : '刷新音色状态'
+    const result = voiceStatus(voice, settings, assets, legacy)
+    speedInput.setAttribute('aria-invalid', String(result.invalidSpeed))
+    transcript.setAttribute('aria-invalid', String(result.invalidTranscript))
+    status.classList.toggle('review', !!voice && !result.request)
     if (state === 'loading') status.textContent = '正在读取音色目录…'
     else if (state === 'error') status.textContent = '暂时无法读取音色目录。'
     else if (!voices.length) status.textContent = '当前没有登记的音色。'
     else if (!voice)
       status.textContent = legacy ? '旧版服务仅提供 Piper，请选择音色。' : '请选择音色。'
-    else if (!voice.available) status.textContent = '所选音色未就绪，暂无法生成。'
-    else
-      status.textContent = legacy
-        ? '旧版 Piper 接口可用，模型状态在合成时确认。'
-        : '所选音色已就绪。'
-    updateSpeed()
+    else status.textContent = result.message
+    updateActions()
+  }
+  const update = () => {
+    const { state, voices } = voiceCatalog
+    const view = voicePickerView(voices, settings, assets)
+    const { voice } = view
+    const prompt = new Option('请选择引擎与音色', '', false, !voice)
+    prompt.disabled = true
+    choice.replaceChildren(prompt, ...view.choices.map((v) => option(v, settings.voice)))
+    choice.disabled = !voices.length
+    const disabled = view.choices.filter((item) => item.disabled)
+    unavailable.hidden = !disabled.length
+    unavailable.querySelector('ul').replaceChildren(...disabled.map((item) => {
+      const li = document.createElement('li')
+      li.textContent = item.name + ' · ' + item.reason
+      return li
+    }))
+    $(id + 'ReferenceFields').hidden = !view.showReference
+    root.querySelector('label[for="' + id + 'Reference"]').textContent =
+      voice?.requiresReference ? '参考音频（必填）' : '参考音频（可选）'
+    $(id + 'TranscriptField').hidden = !view.showTranscript
+    reference.required = !!voice?.requiresReference
+    transcript.required = view.showTranscript
+    reference.replaceChildren(new Option(view.referencePrompt, ''),
+      ...view.references.map((item) => option(item, settings.referenceAssetId)))
+    reference.value = settings.referenceAssetId || ''
+    transcript.value = settings.referenceText || ''
+    $(id + 'Listen').innerHTML = view.reference ? playbackControl(view.reference) : ''
+    const style = voiceStyle(voice, settings.style)
+    stylePicker.replaceChildren(
+      ...(voice?.styles ?? []).map(
+        (s) => new Option(voice.styleLabels?.[s] ?? styleLabels.get(s) ?? s, s, false, s === style),
+      ),
+    )
+    $(id + 'Styles').hidden = !style
+    license.textContent = view.license
+    license.hidden = !view.license
+    license.classList.toggle('review', view.reviewLicense)
+    $(id + 'DefaultReference').hidden = !view.defaultReference
+    refresh.disabled = state === 'loading'
+    refresh.textContent = state === 'error' ? '重试读取音色' : '刷新音色状态'
+    updateStatus()
   }
   choice.onchange = () => {
     settings.voice = choice.value
     settings.style = ''
+    settings.referenceAssetId = settings.referenceText = ''
     update()
+  }
+  reference.onchange = () => {
+    settings.referenceAssetId = reference.value
+    settings.referenceText = ''
+    update()
+  }
+  transcript.oninput = () => {
+    settings.referenceText = transcript.value
+    updateStatus()
   }
   stylePicker.onchange = () => (settings.style = stylePicker.value)
   speedInput.oninput = () => {
     settings.speed = speedInput.valueAsNumber
-    updateSpeed()
+    updateStatus()
   }
   refresh.onclick = refreshVoices
   voicePickers.set(root, update)
@@ -634,7 +680,7 @@ function inspector() {
       options(audioOptions(), s.audio) +
       '</select>' +
       (s.audio
-        ? '<div id="audition"><p class="hint">更改音色或语速后，请重新生成配音。</p>' +
+        ? '<div id="audition"><p class="hint">更改配音设置后，请重新生成配音。</p>' +
           playbackControl(assets.get(s.audio)) +
           '<button class="wide soft" id="match">匹配配音时长 · ' +
           assets.get(s.audio).duration.toFixed(2) +
@@ -661,7 +707,7 @@ function inspector() {
         false,
         true,
       )
-    const request = () => voiceRequest(voiceCatalog.voices, voiceSettings)
+    const request = () => voiceRequest(voiceCatalog.voices, voiceSettings, assets)
     mountVoicePicker('sceneVoicePicker', voiceSettings, () => {
       $('speak').disabled = $('batch').disabled = !request()
     })
@@ -707,17 +753,31 @@ async function speak(all, request) {
     .map((s, j) => ({ s, j }))
     .filter(({ s, j }) => (all || j === i) && s.narration.trim())
   if (!list.length) return toast('请先填写旁白文案')
+  const voice = voiceCatalog.voices.find((v) => v.id === request.voice)
+  if (!voice) return toast('音色目录已变化，请重新选择音色')
+  const progress = (k, seconds) => voiceProgress(voice, request.style, k + 1, list.length, seconds)
+  const initial = progress(0, 0)
   dialog(
-    '本地神经配音',
-    '<p id="speaking" role="status"></p><ul id="voiceResults" class="hint" hidden></ul>',
+    esc(initial.title),
+    '<p id="speaking" role="status"></p><div id="voiceWait">' +
+      '<progress aria-label="正在合成"></progress><p id="voiceElapsed" role="timer"></p>' +
+      '<p class="hint">' + esc(initial.hint) + '</p></div><ul id="voiceResults" class="hint" hidden></ul>',
   )
+  const wait = $('voiceWait'), elapsed = $('voiceElapsed'), speaking = $('speaking')
   $('close').disabled = true
   modal.oncancel = (e) => e.preventDefault()
   try {
     const generated = []
     let failed
     for (const [k, item] of list.entries()) {
-      $('speaking').textContent = '正在合成 ' + (k + 1) + ' / ' + list.length
+      const start = performance.now()
+      const tick = () => {
+        const step = progress(k, Math.floor((performance.now() - start) / 1000))
+        if (speaking.textContent !== step.message) speaking.textContent = step.message
+        elapsed.textContent = step.elapsed
+      }
+      tick()
+      const timer = setInterval(tick, 1000)
       try {
         const a = await api('voice', { text: item.s.narration, ...request })
         assets.set(a.id, a)
@@ -725,6 +785,8 @@ async function speak(all, request) {
       } catch (e) {
         failed = { j: item.j, message: '未取得配音合成结果：' + e.message }
         break
+      } finally {
+        clearInterval(timer)
       }
     }
     const { scenes, skipped } = fitVoiceBatch(p, generated, assets)
@@ -764,6 +826,7 @@ async function speak(all, request) {
   } catch (e) {
     fail(e)
   } finally {
+    wait.hidden = true
     $('close').disabled = false
     modal.oncancel = null
     library()
@@ -1050,7 +1113,7 @@ $('story').onclick = () => {
   let pending = false
   const updateGenerate = () => {
     generate.disabled =
-      pending || (!!dub.value && !voiceRequest(voiceCatalog.voices, settings))
+      pending || (!!dub.value && !voiceRequest(voiceCatalog.voices, settings, assets))
   }
   mountVoicePicker('storyVoicePicker', settings, updateGenerate)
   dub.onchange = () => {
@@ -1059,7 +1122,7 @@ $('story').onclick = () => {
   }
   generate.onclick = async () => {
     const selected = { ...settings }
-    const request = dub.value ? voiceRequest(voiceCatalog.voices, selected) : null
+    const request = dub.value ? voiceRequest(voiceCatalog.voices, selected, assets) : null
     if (pending || (dub.value && !request)) return
     const isOpen = () => modal.open && modal.contains(generate)
     pending = true
@@ -1224,7 +1287,7 @@ document.onkeydown = (e) => {
     return
   if (
     e.code === 'Space' &&
-    !e.target.closest?.('#templates, .voice-picker button, #speak, #batch, #voices button')
+    !e.target.closest?.('#templates, .voice-picker button, .voice-picker summary, #speak, #batch, #voices button')
   ) {
     e.preventDefault()
     toggle()

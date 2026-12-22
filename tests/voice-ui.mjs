@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { audioPlan } from '../web/preview.js'
 import { demo, fitVoiceBatch, scene, validate } from '../web/project.js'
-import { readVoiceCatalog, readVoiceWaveformAudio, voiceRequest } from '../web/voices.js'
+import { readVoiceCatalog, readVoiceWaveformAudio, voicePickerView, voiceProgress, voiceRequest, voiceStatus } from '../web/voices.js'
 
 const audition = '雨停了。先听一听，屋檐还在滴水。别急——等那盏灯亮起来，我们就出发。'
 const directory = [
@@ -78,6 +78,7 @@ test('waveform audio is fetched for generated assets and both historical Piper p
     { engine: 'piper', voiceId: 'chaowen' },
     { engine: 'Piper', voiceId: 'xiao_ya' },
     { engine: 'qwen3', voiceId: 'qwen3_narrator' },
+    { engine: 'qwen3', voiceId: 'qwen3_clone', referenceAssetId: 'sample' },
     { engine: 'indextts', voiceId: 'indextts_narrator' },
     { name: '超文 · 雨停了' },
     { name: '小雅 · 雨停了' },
@@ -129,7 +130,7 @@ test('generated audio metadata uses the same attachment and playback plan as old
     duration: 6.421,
     url: '/assets/new',
     engine: 'qwen3',
-    voiceId: 'qwen3_narrator',
+    voiceId: 'qwen3_clone', style: 'neutral', referenceAssetId: 'old',
   }
   const assets = new Map([[old.id, old], [audio.id, audio]])
   const existing = validate({
@@ -150,4 +151,73 @@ test('generated audio metadata uses the same attachment and playback plan as old
   ])
   assert.equal(plan[0].duration, old.duration)
   assert.ok(Math.abs(plan[1].duration - audio.duration) < 1e-9)
+})
+
+const clone = {
+  id: 'qwen3_clone', label: '音色克隆', engine: 'qwen3', version: '1.7B Base 8-bit',
+  available: true, styles: ['neutral'], supportsReference: true,
+  requiresReference: true, requiresReferenceText: true,
+}
+const index = { ...directory[2], available: true, styles: ['neutral', 'tense'], supportsReference: true }
+const choices = [directory[0], clone, index,
+  { ...directory[1], available: false, reason: '缺少验收标记' }]
+const samples = new Map([
+  ['video', { kind: 'video', id: 'video', name: '片头', duration: 6 }],
+  ...[2, 3, 15, 16].map((duration) =>
+    ['a' + duration, { id: 'a' + duration, kind: 'audio', duration, name: '参考' + duration }]),
+])
+
+test('picker keeps labels short and exposes version, disabled reasons, audio choices and clone-only transcript', () => {
+  const settings = { voice: clone.id, referenceAssetId: 'a3' }
+  const view = voicePickerView(choices, settings, samples)
+  assert.equal(view.showReference, true)
+  assert.equal(view.showTranscript, true)
+  assert.equal(view.reference, samples.get('a3'))
+  assert.equal(view.choices[1].label, 'Qwen3 · 音色克隆')
+  assert.match(view.choices[1].name, /Qwen3.*克隆.*1\.7B Base/)
+  assert.match(view.choices[3].label, /^未就绪 · /)
+  assert.equal(view.choices[3].reason, '缺少验收标记')
+  assert.equal(view.choices[3].disabled, true)
+  assert.deepEqual(view.references.map((r) => [r.id, r.disabled]), [
+    ['a16', true], ['a15', false], ['a3', false], ['a2', true],
+  ])
+  const optional = voicePickerView(choices, { voice: index.id }, samples)
+  assert.equal(optional.showReference, true)
+  assert.equal(optional.showTranscript, false)
+  assert.match(optional.referencePrompt, /默认.*Piper/)
+  assert.equal(voicePickerView(choices, { voice: 'chaowen' }, samples).showReference, false)
+})
+
+test('shared scene, batch and story requests reject stale samples and never leak old transcripts', () => {
+  const settings = { voice: clone.id, speed: 1, style: 'neutral', referenceAssetId: 'a3', referenceText: '  早安。 ' }
+  const build = (patch) => voiceRequest(choices, { ...settings, ...patch }, samples)
+  assert.deepEqual(build({}), { ...settings, referenceText: '早安。' })
+  for (const referenceAssetId of ['', 'missing', 'video', 'a2', 'a16'])
+    assert.equal(build({ referenceAssetId }), null)
+  for (const referenceText of ['', ' ', '字'.repeat(301)]) assert.equal(build({ referenceText }), null)
+  assert.deepEqual(build({ voice: index.id, style: 'tense' }), {
+    voice: index.id, speed: 1, style: 'tense', referenceAssetId: 'a3',
+  })
+  assert.deepEqual(build({ voice: index.id, referenceAssetId: '' }), {
+    voice: index.id, speed: 1, style: 'neutral',
+  })
+  assert.deepEqual(build({ voice: 'chaowen' }), { voice: 'chaowen', speed: 1 })
+})
+
+test('status names the model version or the missing input, and progress counts batch time', () => {
+  const settings = { voice: clone.id, speed: 1, referenceAssetId: 'a3', referenceText: '早安。' }
+  const ready = voiceStatus(clone, settings, samples)
+  assert.match(ready.message, /1\.7B Base.*已就绪/)
+  assert.ok(ready.request)
+  const missing = voiceStatus(clone, { ...settings, referenceText: '' }, samples)
+  assert.equal(missing.request, null)
+  assert.match(missing.message, /逐字转写/)
+  const blocked = voiceStatus(choices[3], settings, samples)
+  assert.equal(blocked.request, null)
+  assert.match(blocked.message, /未就绪.*缺少验收标记/)
+  const step = voiceProgress(clone, 'neutral', 2, 3, 65)
+  assert.match(step.message, /第 2\/3 镜/)
+  assert.match(step.elapsed, /01:05/)
+  assert.match(step.hint, /12–21 分钟/)
+  assert.doesNotMatch(voiceProgress(directory[0], undefined, 1, 1, 0).hint, /分钟/)
 })
