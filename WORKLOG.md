@@ -98,3 +98,27 @@
 - Node v26.0.0 执行 `FRAMEBAY_VERIFY_PIPER="<项目目录>/data/models" node --test tests/*.mjs` 通过 21/21。新增 `tests/voice-api.mjs` 经内存流进入生产 HTTP 解析器和处理器，无端口监听。覆盖发现、同源限制、非法参数、风格拒绝、并发拒绝、两新音色未就绪且不回退、旧 WAV 字节不变与工程文件未生成。
 - 复用 NAS 既有模型，逐字合成「雨停了。先听一听，屋檐还在滴水。别急——等那盏灯亮起来，我们就出发。」初次结果保留在 `data/verify-voice-ojSaID/`。收紧生成文件的 FFprobe 格式限制后复测，结果留在 `data/verify-voice-hPWXFE/data/assets/`。超文默认 6.151383 秒，小雅 1.5 倍速 5.757823 秒，均为 22050 Hz 单声道 PCM s16le。FFmpeg 测得峰值分别为 -3.6、-6.9 dB，未做主观听评。
 - Python 3.14.5 执行 `python3 -B mcp/test_server.py -v` 通过 9/9。真实 stdio 子进程完成初始化、九工具发现和非法参数拒绝，离线核对 GET 路由及 POST 请求体。核对两份 README 工具表、示例参数、Shell 和 Node/Python 语法及差异空白。两新模型未就绪，未验证其实际合成。未执行现役 HTTP 联调、`tests/live.py`、工作站启停、浏览器或渲染。未改前端、`tts/`、NAS 工程或素材，未安装、清理或提交。
+
+## 2026-12-21 · NAS 权重加载与分引擎配音风格
+
+- 独立工作树 `2e8067567e`，基线 `957d790`。新增 `tts/catalog.json` 和 `tts/catalog.py`，修改 `tts/synthesize.py`、`server.mjs`、`mcp/server.py` 和网页共用选择器 `web/app.js`。更新 `tests/voice-api.mjs`、`mcp/test_server.py` 及根 README、API、TTS 和 MCP 说明。保留工作树改动，未暂存、提交或切换分支。
+- 旧采样 `data/tts-audition-54a3adadc3/qwen-process-sample.txt:64–66` 显示 MLX ParallelFileReader 与 pread，不能据此确定 GPU 超时的原因。适配器构造模型期间将 MLX safetensors 逐文件按 8 MiB 顺序读入 BytesIO，从内存加载并求值。IndexTTS 的 MaskGCT、CAMPPlus、统计量和情绪矩阵从内存加载，W2V-BERT 指定 `disable_mmap=True`。生成前求值并同步所有 MLX 参数，预处理原 Piper 参考 WAV。stderr 记录读取、加载、预热、合成与成品指标。临时权重副本会增加内存占用。
+- NAS venv 的 `lib/python3.12/site-packages/mlx/include/mlx/utils.h:182–190` 确认 IndexTTS 进程默认设置的 `MLX_MAX_OPS_PER_BUFFER=10` 和 `MLX_MAX_MB_PER_BUFFER=20`。MLX 0.33.0 的流读取、提交条件，以及 NAS 上 MLX Audio、mlx-indextts、Transformers 与 PyTorch 的具体源码路径及行号见 [TTS 复核说明](tts/README.md#加载预热与复核)。已用 cmp 确认 venv 的 generate_v2.py 与试听目录 c25a3dbb 源码一致。
+- HTTP 和 MCP 按音色标记、入口及模型文件给出风格和中文标签。Qwen3 优先 1.7B CustomVoice 8-bit，固定 Vivian、Chinese 和三条指定指令。0.6B 只接受自然。IndexTTS 使用 calm 0.7、happy 0.25 加 calm 0.65、afraid 0.25 加 surprised 0.15 加 calm 0.5，alpha 依次为 0.6、0.6、0.65。新 WAV 名含引擎与中文风格，元数据新增 style。保留 Piper 音色前缀、参数和 90 秒子进程限时。神经引擎默认 900 秒，MCP 另留 60 秒，统一读取 FRAMEBAY_TTS_TIMEOUT_SECONDS。
+- `npm test` 29/29，`python3 -B mcp/test_server.py` 11/11。用工作树独立文件样例检查目录动态切换、未支持风格拒绝、旧 Piper 兼容、网页请求、素材名称和元数据构造。保留 `data/verify-catalog-*` 和 `data/verify-mcp-catalog-*`，未用样例执行任何模型。内存 HTTP 处理器和 MCP schema 只读核对 NAS 文件，两个 Piper 可用，Qwen3 已选 1.7B 且可列三种风格。现有 Qwen3 就绪标记来自 0.6B。IndexTTS 辅助文件齐全，缺少音色就绪标记，目录仍禁用。检查仅反映文件状态。
+- NAS Python 的 CLI 帮助、非法语速和空文案检查符合预期。导入 mlx.core 报 `No Metal device available` 后停止，未绕过。未实测本次配音、峰值内存、加速幅度、超时修复或主观听感，留待合并后在正常 macOS 会话依次复验。未启动浏览器、服务或渲染，未调用现役服务，未安装、下载、清理或改动 NAS 数据。
+
+## 2026-12-21 · 续做 Qwen3 1.7B 克隆与本地参考音频
+
+- 工作树 `2e8067567e`，继续在 `957d790` 的未提交改动上实现。此节取代上节的 0.6B 选型。仅保留 1.7B CustomVoice 8-bit 风格旁白与 1.7B Base 8-bit 克隆，0.6B 文件和历史素材原样保留。HTTP 和 MCP 发现时如就绪标记与本地权重均记录了修订号，要求两者一致。工作树处理器只读检查 NAS 时，两个 Piper 可用，CustomVoice 的原标记为 08c72cad，现有权重为 41d3337e，需重新验收。Base 目录尚缺，IndexTTS 缺少音色标记。未改写任何标记。
+- `server.mjs`、`tts/catalog.json`、`tts/catalog.py`、`tts/synthesize.py`、`mcp/server.py` 加入版本、许可、就绪原因和参考要求。HTTP 只收素材 ID，按素材表核对文件、类型、实际路径、登记时长并用 FFmpeg 解码核对 3–15 秒。克隆文案与转写经 stdin JSON 传递。IndexTTS 接受可选自选参考，省略时保持原 Piper 样本，非 WAV 在进程内用本地 FFmpeg 转为临时 WAV。生成素材只记参考 ID，不另建参考素材、不保存转写。MCP 音频返回本机 previewUrl。
+- API 依据为 NAS venv 的 `lib/python3.12/site-packages/mlx_audio/tts/models/qwen3_tts/qwen3_tts.py:215–241,1185–1195,1297–1329`。Base 使用 lang_code、ref_audio、ref_text，拒绝预置 voice 和 instruct，并在合成前确认 `speech_tokenizer.py:1104–1106` 的 has_encoder。IndexTTS 的 `mlx_indextts/generate_v2.py:582–601,699–714,780–785` 接收 reference_audio，复用预热特征。许可和详细复验入口见 [TTS 说明](tts/README.md)。
+- `web/app.js`、`web/voices.js`、`web/style.css` 为单镜、批量和文案成片复用紧凑的选择器，禁用未就绪项并显示原因。参考音频按时长筛选、可试听，提示声音授权。仅克隆要求参考转写。保留旧配音轨、波形、批量挂载和撤销处理。更新根 README、API、TTS 和 MCP 说明，调整 `tests/live.py` 目录与本机试听链接断言，未执行该联调脚本。
+- `npm test` 33/33，`python3 -B mcp/test_server.py` 13/13。扩展 `tests/voice-api.mjs`、`tests/voice-ui.mjs`、`mcp/test_server.py`。内存 HTTP 解析器使用仓库真实 WAV 和图片在工作树独立目录登记素材。FFmpeg 核对 WAV、MP3、M4A、AAC、OGG 可解码，3 与 15 秒通过，2.95 与 15.1 秒被拒绝。保留 `data/verify-reference-*`、`data/verify-formats-TsJpHw` 和目录检查样例。单测覆盖拒绝未登记、越权、链接、类型或转写错误，检查页面展示数据、请求、命令参数、元数据及 MCP schema。
+- 未运行模型推理、浏览器、工作站或渲染，未安装、下载、清理、改写 NAS 工程或素材、暂存、提交或切换分支。实际克隆相似度、IndexTTS 自选参考生成、Metal 性能、网页实机试听和工程联调待合并后复验。
+
+## 2026-12-22 · 配音二版收尾与合并
+
+- 修复 `tests/voice-ui.mjs` 的一项失败。选择器标签后来改为短名，型号移至 `name` 和状态行，未就绪原因移至折叠列表，旧断言仍检查标签。改为核对现有字段，并补充 `voiceStatus`、`voiceProgress` 的断言。未改产品代码。
+- 上两节的早期设定以代码为准。旁白音色为 Serena。IndexTTS 温暖为 happy 0.18 加 calm 0.70，有张力为 melancholic 0.25、calm 0.60 加 afraid 0.10，alpha 均为 0.55，已同步到 `tts/README.md`。
+- 现有 `qwen3_narrator.ready` 记录的是 0.6B 修订号，与 1.7B 权重不符。合并后 Qwen3 旁白显示未就绪，须用 1.7B 验收后更新标记。IndexTTS 缺少标记，克隆的 Base 模型未下载。NAS 试听记录见 `data/tts-audition-6bf6af7c6d/WORKLOG.md`。

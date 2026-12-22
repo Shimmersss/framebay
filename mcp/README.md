@@ -10,7 +10,7 @@
 
 客户端应通过 stdio 启动进程。每行收发一个 UTF-8 JSON-RPC 消息，stdout 只输出协议响应，诊断走 stderr，关闭 stdin 即退出。支持协商 `2025-11-25`、`2025-06-18`、`2025-03-26` 和 `2024-11-05`。未知版本回复 `2025-11-25`。协议参考 [MCP 生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、[stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 和 [工具](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)。
 
-所有业务请求都直连 `http://127.0.0.1:47831`。无法配置其他目标，不读取环境代理，不跟随重定向，不接受上传、下载或本地文件路径。仅返回主服务给出的素材及成片元数据。工程和文案会通过 stdio 返回给调用方，请使用可信的本地客户端。
+所有业务请求都直连 `http://127.0.0.1:47831`。无法配置其他目标，不读取环境代理，不跟随重定向，不接受上传、下载或本地文件路径。返回主服务的素材及成片元数据，并为音频附本机试听链接。工程和文案会通过 stdio 返回给调用方，请使用可信的本地客户端。
 
 ## 工具与参数
 
@@ -22,8 +22,8 @@
 | `get_project` | `{}` | GET /api/project，读取当前工程 |
 | `list_project_templates` | `{}` | GET /api/templates，只读列出内置模板及完整工程 |
 | `create_story` | 必填非空白 `text`，可选 `style` 和 `ratio` | POST /api/story，生成分镜，不自动保存 |
-| `list_voices` | `{}` | GET /api/voices，只读列出音色、引擎、就绪状态和风格 |
-| `synthesize_voice` | 必填非空白 `text`，最多 300 字，可选 `voice`、`style` 和 `speed`（0.75 至 1.5） | POST /api/voice，生成本地音频素材 |
+| `list_voices` | `{}` | GET /api/voices，只读列出音色、版本、许可、就绪状态与原因、风格、参考音频和转写要求 |
+| `synthesize_voice` | 必填非空白 `text`，最多 300 字，可选 `voice`、`style` 和 `speed`（0.75 至 1.5），按音色传 `referenceAssetId`、`referenceText` | POST /api/voice，生成本地音频素材 |
 | `save_project` | 完整工程 | PUT /api/project，**覆盖保存当前工程** |
 | `submit_render` | 完整工程 | POST /api/render，提交后返回任务 `id` 和 `status` |
 | `get_job` | 必填任务 `id` | GET /api/jobs/{id}，返回 `progress` 和 `status` |
@@ -36,11 +36,29 @@
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"list_voices","arguments":{}}}
 ```
 
-从 `voices` 中选择 `available:true` 的条目，将其 `id` 传给 `voice`。Piper 可选 `chaowen`（默认）或 `xiao_ya`。Qwen3 的 `qwen3_narrator` 和 IndexTTS 的 `indextts_narrator` 尚未就绪。风格参数预留 `neutral|warm`，只能选该音色 `styles` 中的值，当前仅支持默认的 `neutral`。未就绪或不支持的选择会报错，不自动切换。以下调用会新增配音素材，默认语速为 1，不保存工程。
+从 `voices` 选择 `available:true` 的条目，将其 `id` 传给 `voice`。未就绪时查看 `reason`，向用户说明 `version` 和 `license`。只提交该音色 `styles` 内的 ID，中文名见 `styleLabels`。默认 Piper 超文 `chaowen`，另有小雅 `xiao_ya`，均只支持 `neutral`（自然）。
+
+- `qwen3_narrator` 固定使用 1.7B CustomVoice 8-bit，提供自然、`warm`（温暖）、`tense`（有张力），不接受参考。0.6B 已移除，不会自动回退。
+- `qwen3_clone` 使用 1.7B Base 8-bit，风格仅自然。必须传 `referenceAssetId` 和 `referenceText`，后者为参考音频的准确转写，最多 300 字。
+- `indextts_narrator` 使用 IndexTTS 2.0 Standard GPT 8-bit，提供三种风格。可传 `referenceAssetId`，省略时使用本地 Piper 超文样本。不要传 `referenceText`。
+
+仅使用本地自生成、本人自有或明确获授权的声音。先用 `list_assets` 找到已导入的 3–15 秒音频，使用其 `id`。不可传文件路径或 URL。目录中的 `supportsReference`、`requiresReference`、`requiresReferenceText` 分别表示允许参考、必须参考、必须转写。Qwen 模型采用 [Apache-2.0](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base)，IndexTTS 受 [bilibili 模型许可](https://github.com/index-tts/index-tts/blob/main/LICENSE)约束，商用需复核。
+
+`tools/list` 在 MCP 入口所在项目检查[本地模型目录](../tts/README.md)，无需 HTTP。风格枚举随就绪状态生成，非自然风格须显式指定支持它的音色。部署变化后重新列工具。若在独立工作树启动 MCP，其文件检查与固定端口的服务可能指向不同目录，业务调用以 `list_voices` 和合成时主服务的检查为准。
+
+以下调用会新增配音素材，默认语速为 1，不保存工程。新素材名含引擎与中文风格，结果保留 `engine`、`voiceId` 并附 `style`，旧素材可以缺少这些字段。
 
 ```json
 {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"synthesize_voice","arguments":{"text":"雨停了。先听一听，屋檐还在滴水。别急——等那盏灯亮起来，我们就出发。","voice":"chaowen","style":"neutral","speed":1}}}
 ```
+
+克隆调用示例。替换 `sample-id` 和转写后再用。选择自定义 IndexTTS 参考时将 `voice` 改为 `indextts_narrator` 并删除 `referenceText`。
+
+```json
+{"jsonrpc":"2.0","id":"clone","method":"tools/call","params":{"name":"synthesize_voice","arguments":{"voice":"qwen3_clone","referenceAssetId":"sample-id","referenceText":"早晨的街道很安静。","text":"雨停了。先听一听。"}}}
+```
+
+`list_assets` 的音频和 `synthesize_voice` 的结果含 `previewUrl`，可在工作站本机试听。使用自选参考时，结果记录 `referenceAssetId`，不另存参考音频和转写。将生成结果的 `id` 写入镜头 `audio`，按时长调整镜头。保存前复核最新工程并确认覆盖。
 
 已初始化的客户端可用以下请求获取动效模板。
 
@@ -66,7 +84,7 @@
 
 4. 用返回的任务 ID 调用 `get_job`。当状态为 `queued` 或 `running` 时隔几秒再查。进度范围为 0 至 100。`done` 时查看相对地址 `url`，`error` 时查看 `error` 字段。
 
-成功时 `result.content[0].text` 是 JSON 文本。2025 年 6 月及 11 月协议同时返回 `result.structuredContent`。先检查 JSON-RPC 的 `error` 和工具结果的 `isError`。参数校验、HTTP 或连接错误会返回 `isError: true`。服务串行处理请求，配音套接字超时 660 秒，其他请求 120 秒，不自动重试。遇到超时请先核实是否已保存、合成或提交。
+成功时 `result.content[0].text` 是 JSON 文本。2025 年 6 月及 11 月协议同时返回 `result.structuredContent`。先检查 JSON-RPC 的 `error` 和工具结果的 `isError`。参数校验、HTTP 或连接错误会返回 `isError: true`。服务串行处理请求，配音套接字默认超时 960 秒（神经引擎限时加 60 秒，调整时给 MCP 和主服务设置相同的 `FRAMEBAY_TTS_TIMEOUT_SECONDS`），其他请求 120 秒，不自动重试。遇到超时请先核实是否已保存、合成或提交。
 
 ## 无主服务检查
 

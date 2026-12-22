@@ -344,7 +344,48 @@ select:focus {
   border-color: var(--accent);
   outline: 0;
 }
-.voice-picker input[aria-invalid='true'] {
+.voice-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+.voice-heading button {
+  font-size: 11px;
+  padding: 4px 6px;
+}
+.voice-picker .row {
+  align-items: end;
+}
+.voice-picker label {
+  margin: 9px 0 4px;
+}
+.voice-picker :is(input, textarea, select) {
+  padding: 7px 8px;
+  font-size: 12px;
+}
+.voice-picker .hint {
+  margin: 5px 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.voice-picker .review,
+.voice-picker .hint strong {
+  color: #ffbe95;
+}
+.voice-picker summary {
+  cursor: pointer;
+  color: #ffbe95;
+}
+.voice-picker ul {
+  padding-left: 16px;
+  margin: 4px 0;
+}
+.voice-picker audio {
+  margin-top: 6px;
+  height: 32px;
+}
+.voice-picker :is(input, textarea)[aria-invalid='true'] {
   border-color: #ffbe95;
 }
 input[type='range'] {
@@ -534,6 +575,7 @@ audio {
 dialog {
   width: 430px;
   max-height: 88vh;
+  overflow: auto;
   border-radius: 14px;
   padding: 20px;
   background: var(--bg);

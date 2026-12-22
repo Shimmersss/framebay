@@ -1,11 +1,12 @@
 const legacyVoices = [
-  { id: 'chaowen', label: '超文', engine: 'Piper', available: true, styles: [] },
-  { id: 'xiao_ya', label: '小雅', engine: 'Piper', available: true, styles: [] },
+  { id: 'chaowen', label: '超文', license: '超文由小雅微调，商用前请复核模型卡和数据授权。', engine: 'Piper', available: true, styles: [] },
+  { id: 'xiao_ya', label: '小雅', license: '小雅训练数据限非商业用途。', engine: 'Piper', available: true, styles: [] },
 ]
 const voiceEngines = new Map([
   ['chaowen', 'piper'],
   ['xiao_ya', 'piper'],
   ['qwen3_narrator', 'qwen3'],
+  ['qwen3_clone', 'qwen3'],
   ['indextts_narrator', 'indextts'],
 ])
 
@@ -57,11 +58,85 @@ export function voiceStyle(voice, preferred) {
   return styles.includes('neutral') ? 'neutral' : styles[0]
 }
 
-export function voiceRequest(voices, settings) {
+const engineNames = new Map([['piper', 'Piper'], ['qwen3', 'Qwen3'], ['indextts', 'IndexTTS']])
+
+function voiceName(voice) {
+  return (engineNames.get(voice.engine.toLowerCase()) ?? voice.engine) + ' · ' + voice.label
+}
+
+function validReference(asset) {
+  return asset?.kind === 'audio' && Number.isFinite(asset.duration) &&
+    asset.duration >= 3 && asset.duration <= 15
+}
+
+export function voicePickerView(voices, settings, assets) {
   const voice = voices.find((v) => v.id === settings.voice)
-  const { speed } = settings
-  if (!voice?.available || !Number.isFinite(speed) || speed < 0.75 || speed > 1.5)
-    return null
+  const choices = voices.map((v) => {
+    const short = voiceName(v)
+    const name = [short, v.version].filter(Boolean).join(' · ')
+    const reason = v.available ? '' : v.reason || '请检查本地模型与运行环境'
+    return { id: v.id, disabled: !v.available, reason, name,
+      label: v.available ? short : '未就绪 · ' + short }
+  })
+  const showReference = !!voice?.supportsReference
+  const references = showReference ? [...assets.values()].reverse()
+    .filter((a) => a.kind === 'audio')
+    .map((a) => ({
+      id: a.id, disabled: !validReference(a),
+      label: (validReference(a) ? '' : '时长不符 · ') +
+        (Number.isFinite(a.duration) ? a.duration.toFixed(1) + ' 秒 · ' : '') + a.name,
+    })) : []
+  const selected = showReference && assets.get(settings.referenceAssetId)
+  return {
+    voice, choices, showReference, references,
+    license: voice?.license ? '模型许可：' + voice.license : '',
+    reviewLicense: /非商业|商用.*复核/.test(voice?.license),
+    defaultReference: voice?.id === 'indextts_narrator' && !settings.referenceAssetId,
+    showTranscript: !!voice?.requiresReferenceText,
+    reference: validReference(selected) ? selected : null,
+    referencePrompt: voice?.requiresReference ? '请选择参考音频' : '默认 · Piper 超文',
+  }
+}
+
+export function voiceStatus(voice, settings, assets, legacy = false) {
+  const { speed, referenceAssetId } = settings
+  const text = settings.referenceText?.trim()
+  const invalidSpeed = !Number.isFinite(speed) || speed < 0.75 || speed > 1.5
+  const invalidTranscript = !!voice?.requiresReferenceText && (!text || text.includes('\0') || [...text].length > 300)
+  const errors = []
+  if (!voice?.available) errors.push('未就绪 · ' + (voice?.reason || '暂无法生成'))
+  else {
+    if (voice.supportsReference && referenceAssetId && !validReference(assets?.get(referenceAssetId)))
+      errors.push('参考音频已失效，请重新选择 3–15 秒的音频。')
+    else if (voice.requiresReference && !referenceAssetId)
+      errors.push('请选择 3–15 秒的参考音频。')
+    if (invalidTranscript) errors.push('请填写参考音频的逐字转写（1–300 字）。')
+    if (invalidSpeed) errors.push('语速须在 0.75–1.5 之间。')
+  }
+  if (errors.length) return { invalidSpeed, invalidTranscript, message: errors.join(''), request: null }
   const style = voiceStyle(voice, settings.style)
-  return { voice: voice.id, speed, ...(style ? { style } : {}) }
+  const request = { voice: voice.id, speed, ...(style ? { style } : {}) }
+  if (voice.supportsReference && referenceAssetId) request.referenceAssetId = referenceAssetId
+  if (voice.requiresReferenceText) request.referenceText = text
+  const wait = voice.engine.toLowerCase() === 'piper' ? '约 1–2 秒' : '单镜冷启动约 4–7 分钟'
+  const message = legacy ? '旧版 Piper 接口可用，模型状态在合成时确认。'
+    : [voice.version, '已就绪', wait].filter(Boolean).join(' · ')
+  return { invalidSpeed, invalidTranscript, message, request }
+}
+
+export function voiceRequest(voices, settings, assets) {
+  return voiceStatus(voices.find((v) => v.id === settings.voice), settings, assets).request
+}
+
+export function voiceProgress(voice, style, current, total, seconds) {
+  const neural = voice.engine.toLowerCase() !== 'piper'
+  const mood = voice.styleLabels?.[style]
+  const title = '正在生成配音 · ' + voiceName(voice) + (mood ? '（' + mood + '）' : '')
+  const time = [Math.floor(seconds / 60), seconds % 60].map((v) => String(v).padStart(2, '0')).join(':')
+  const phase = neural && seconds >= 420 ? '等待时间较长，仍在等待本机返回结果'
+    : neural && seconds < 5 ? '正在启动本地引擎' : '正在本机合成语音'
+  const message = phase + '（第 ' + current + '/' + total + ' 镜）'
+  let hint = neural ? '每镜冷启动约 4–7 分钟。' : ''
+  if (neural && total > 1) hint += '共 ' + total + ' 镜，预计约 ' + (4 * total) + '–' + (7 * total) + ' 分钟。'
+  return { title, message, elapsed: '本镜已等待 ' + time, hint: hint + '合成期间请勿关闭页面。' }
 }
