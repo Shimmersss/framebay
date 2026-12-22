@@ -1,6 +1,14 @@
 # 本地旁白适配器
 
-工作站使用 NAS 的 `data/tts/venv/bin/python3` 执行本目录的 `synthesize.py`。文案从 stdin 传入，编码为 UTF-8，长度为 1–300 字。`--output` 指向父目录已存在的新绝对 WAV 路径。每次进程只加载一个引擎。成功时输出单声道 PCM16 WAV，并记录引擎版本、加载与合成耗时、MLX 峰值内存和成品的时长、字节数及 RMS。速度范围为 0.75–1.5，非 1 倍速统一使用 FFmpeg `atempo` 保持音高。
+工作站使用 NAS 的 `data/tts/venv/bin/python3` 执行本目录的 `synthesize.py`。文案从 stdin 传入，编码为 UTF-8，长度为 1–300 字。`--output` 指向父目录已存在的新绝对 WAV 路径。每个进程只加载一个引擎。成功时输出单声道 PCM16 WAV，并记录引擎版本、加载与合成耗时、MLX 内存和成品的时长、字节数、RMS、原始响度及增益。速度范围为 0.75–1.5，非 1 倍速统一使用 FFmpeg `atempo` 保持音高。
+
+## 常驻模式与响度
+
+工作站以 `--voice <ID> --serve` 启动适配器，由 [voice-worker.mjs](../voice-worker.mjs) 管理。stdin 每行一个 JSON 任务 `{text,style,speed,output,referenceAudio?,referenceText?}`，写完 WAV 后 stdout 回复一行 `{"ok":true}`，模型库的其他输出转到 stderr。首个有效任务才加载模型。stdin 关闭时正常退出，任一任务失败时以非零状态退出，由下一条重新加载。同一时间只保留一个神经引擎进程，切换音色时先等旧进程结束。空闲 180 秒或提交渲染时释放，`FRAMEBAY_TTS_IDLE_SECONDS` 可调整空闲时间。常驻时 Qwen3 旁白和 IndexTTS 的 MLX 占用均约 3 GiB，IndexTTS 另有 PyTorch 辅助模型。
+
+成品先用 FFmpeg `ebur128` 测量综合响度，再以固定增益调到 −19 LUFS，增益限于 ±20 dB，`alimiter` 将峰值限制在 −1.5 dBFS。目标取自素材库中超文配音的平均值。短于 400 毫秒无法测量的片段不调整。
+
+`python3 -B tts/test_synthesize.py` 检查任务校验、协议拒绝路径和真实 FFmpeg 响度处理，无需模型。
 
 | 音色 ID | 模型与运行时 | 风格 |
 | --- | --- | --- |
@@ -24,9 +32,9 @@
 
 ## 加载、预热与复核
 
-每次只顺序读取本次模型的权重。适配器在构造模型时临时接管 `mx.load` 的 safetensors 路径，按 8 MiB 块读入 `BytesIO`，逐文件求值并释放缓冲区。MLX 0.33.0 的[文件流加载实现](https://github.com/ml-explore/mlx/blob/v0.33.0/python/src/load.cpp#L174-L186)在返回前对每个数组执行求值。IndexTTS 的小型 PyTorch 检查点和 MaskGCT 也从内存加载，W2V-BERT 使用 Transformers 5.27.1 的 `disable_mmap=True` 整文件读取。预热阶段执行 `mx.eval` 和 `mx.synchronize`，IndexTTS 同时缓存参考音频的条件特征。内存峰值会包含当前权重文件的临时副本。
+每次只顺序读取本次模型的权重。适配器在构造模型时临时接管 `mx.load` 的 safetensors 路径，按 8 MiB 块读入 `BytesIO`，逐文件求值并释放缓冲区。MLX 0.33.0 的[文件流加载实现](https://github.com/ml-explore/mlx/blob/v0.33.0/python/src/load.cpp#L174-L186)在返回前对每个数组执行求值。IndexTTS 的小型 PyTorch 检查点和 MaskGCT 也从内存加载，W2V-BERT 使用 Transformers 5.27.1 的 `disable_mmap=True` 整文件读取。预热阶段执行 `mx.eval` 和 `mx.synchronize`，IndexTTS 随后编码并缓存参考音频的条件特征。内存峰值会包含当前权重文件的临时副本。
 
-仅 IndexTTS 在导入 MLX 前默认设置 `MLX_MAX_OPS_PER_BUFFER=10` 和 `MLX_MAX_MB_PER_BUFFER=20`，已有环境值优先。参见 MLX 0.33.0 的[变量定义](https://github.com/ml-explore/mlx/blob/v0.33.0/mlx/utils.h#L168-L176)和[Metal 提交条件](https://github.com/ml-explore/mlx/blob/v0.33.0/mlx/backend/metal/device.cpp#L560-L565)。保留 6 GiB MLX 内存指导值。仅在正常 macOS 会话中复测耗时、峰值与 GPU 超时。stderr 的 `load` 包含权重读取，`warmup` 包含预热，`synth` 记录生成，另保留 `load_and_synth`。服务的神经引擎子进程默认限时 900 秒，`FRAMEBAY_TTS_TIMEOUT_SECONDS` 接受 1–2147483 的十进制整数秒。
+仅 IndexTTS 在导入 MLX 前默认设置 `MLX_MAX_OPS_PER_BUFFER=10` 和 `MLX_MAX_MB_PER_BUFFER=20`，已有环境值优先。参见 MLX 0.33.0 的[变量定义](https://github.com/ml-explore/mlx/blob/v0.33.0/mlx/utils.h#L168-L176)和[Metal 提交条件](https://github.com/ml-explore/mlx/blob/v0.33.0/mlx/backend/metal/device.cpp#L560-L565)。保留 6 GiB MLX 内存指导值。仅在正常 macOS 会话中复测耗时、峰值与 GPU 超时。stderr 的 `load` 包含权重读取，`warmup` 包含预热，`reference` 为 IndexTTS 参考音频编码，`synth` 记录生成，`clip` 为单条总耗时，不含加载。服务的神经引擎子进程默认限时 900 秒，`FRAMEBAY_TTS_TIMEOUT_SECONDS` 接受 1–2147483 的十进制整数秒。
 
 对照 NAS 的 `data/tts/venv/lib/python3.12/site-packages/`，升级依赖时复核以下入口。
 

@@ -1,5 +1,5 @@
 import {
-  sizes,
+  frameSize,
   styles,
   effects,
   scene,
@@ -971,11 +971,16 @@ function redraw() {
   $('delete').disabled = p.scenes.length === 1
   $('end').textContent = fmt(total())
   $('count').textContent = p.scenes.length + ' 个镜头'
-  ;[canvas.width, canvas.height] = sizes[p.ratio]
+  $('resolution').value = p.resolution
+  $('fps').value = p.fps
+  // Preview stays light. The export draws the same scene at its own size.
+  ;[canvas.width, canvas.height] = frameSize(p.ratio, '720p')
   inspector()
   tracks()
   position()
 }
+// New content keeps the frame and export settings already chosen.
+const frame = () => ({ ratio: p.ratio, resolution: p.resolution, fps: p.fps })
 function replace(next, nextTab = 0) {
   try {
     const newP = validate(next, assets)
@@ -1014,7 +1019,7 @@ function previewTemplates(templates) {
   }
   choice.onchange = show
   $('applyTemplate').onclick = () =>
-    replace({ ...selection().project, ratio: p.ratio }, 1)
+    replace({ ...selection().project, ...frame() }, 1)
   $('cancelTemplate').onclick = () => modal.close()
   show()
 }
@@ -1135,7 +1140,7 @@ $('story').onclick = () => {
       })
       if (!isOpen()) return
       if (request) Object.assign(voiceSettings, selected)
-      if (replace(draft, 1) && request) await speak(true, request)
+      if (replace({ ...draft, ...frame() }, 1) && request) await speak(true, request)
     } catch (e) {
       if (isOpen()) fail(e)
     } finally {
@@ -1171,8 +1176,10 @@ async function exporting(force = false) {
     '<p>' +
       esc(project.name) +
       ' · ' +
-      sizes[project.ratio].join(' × ') +
-      ' · 24 fps</p><progress id="bar" max="100" value="0"></progress><p class="hint" id="percent">准备渲染…</p>',
+      frameSize(project.ratio, project.resolution).join(' × ') +
+      ' · ' +
+      project.fps +
+      ' fps</p><progress id="bar" max="100" value="0"></progress><p class="hint" id="percent">准备渲染…</p>',
   )
   const bar = $('bar')
   const progressOpen = () => modal.open && modal.contains(bar)
@@ -1251,6 +1258,9 @@ $('cut').onclick = () => {
   }, i + 1)
 }
 $('ratio').onchange = (e) => change((n) => (n.ratio = e.target.value), i, false)
+$('resolution').onchange = (e) =>
+  change((n) => (n.resolution = e.target.value), i, false)
+$('fps').onchange = (e) => change((n) => (n.fps = +e.target.value), i, false)
 $('ruler').onpointerdown = (e) => {
   stop()
   $('ruler').setPointerCapture(e.pointerId)
@@ -1299,7 +1309,7 @@ document.onkeydown = (e) => {
   if (['ArrowLeft', 'ArrowRight'].includes(e.code)) {
     e.preventDefault()
     stop()
-    jump(t + (e.code === 'ArrowLeft' ? -1 : 1) / 24)
+    jump(t + (e.code === 'ArrowLeft' ? -1 : 1) / p.fps)
   }
 }
 try {

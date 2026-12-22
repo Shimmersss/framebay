@@ -122,3 +122,41 @@
 - 修复 `tests/voice-ui.mjs` 的一项失败。选择器标签后来改为短名，型号移至 `name` 和状态行，未就绪原因移至折叠列表，旧断言仍检查标签。改为核对现有字段，并补充 `voiceStatus`、`voiceProgress` 的断言。未改产品代码。
 - 上两节的早期设定以代码为准。旁白音色为 Serena。IndexTTS 温暖为 happy 0.18 加 calm 0.70，有张力为 melancholic 0.25、calm 0.60 加 afraid 0.10，alpha 均为 0.55，已同步到 `tts/README.md`。
 - 现有 `qwen3_narrator.ready` 记录的是 0.6B 修订号，与 1.7B 权重不符。合并后 Qwen3 旁白显示未就绪，须用 1.7B 验收后更新标记。IndexTTS 缺少标记，克隆的 Base 模型未下载。NAS 试听记录见 `data/tts-audition-6bf6af7c6d/WORKLOG.md`。
+
+## 2026-12-22 · Qwen3 1.7B 旁白验收
+
+- 在 main `7e87d81` 用正式 CLI 依次生成自然、温暖、有张力三条，文案同前几轮。三条退出码均为 0，时长 10.32、9.44、8.48 秒，RMS −27.9、−29.3、−27.2 dBFS，峰值 −7.8、−11.7、−8.2 dBFS，24 kHz 单声道 PCM16。整进程 138、68、65 秒，其中加载 128、61、61 秒，合成 3.4–5.2 秒，MLX 峰值 5.9–6.2 GiB。试听、日志和核验保存在 `data/tts-audition-ScRYElnx/`。
+- `data/tts/qwen3_narrator.ready` 更新为 1.7B 修订号 `41d3337e`，旧 0.6B 标记备份在上述目录的 `qwen3_narrator.ready.0.6B.bak`。`GET /api/voices` 随即返回可用及三种风格，无需重启。
+- 经现役服务 `POST /api/voice` 合成一条温暖风格，HTTP 200，4 秒，共 230 秒，其中加载 225 秒、合成 1.9 秒。新增素材 `1165b151-d982-4e09-873c-4dfda403b3d9`，工程文件哈希未变。加载耗时波动大，瓶颈在从 NAS 读取和构造模型。
+- 音量低于 Piper（超文对照样本 RMS −18.1 dBFS），混音时旁白可能偏轻，未做响度归一。未做主观听评、未在浏览器中操作。IndexTTS 与克隆仍未就绪。
+
+## 2026-12-23 · 神经配音常驻、响度统一与自定义声音实测
+
+- 新增 `voice-worker.mjs`，`tts/synthesize.py` 增加 `--serve`。同一神经音色连续配音复用已加载的模型，空闲 180 秒（`FRAMEBAY_TTS_IDLE_SECONDS`）、切换神经音色、失败或提交渲染时结束进程。任务经 stdin 传递，文案、转写和路径不再出现在进程参数中。原单次 CLI 保留。Piper 路径不变。
+- 神经引擎成品按 `ebur128` 测量后以固定增益调到 −19 LUFS（素材库超文配音的平均值），峰值限制在 −1.5 dBFS。旧素材不改。网页等待提示改为首镜约 1–4 分钟，后续每镜几秒到半分钟。
+- 真实 Qwen3 经生产 HTTP 处理器连续配音，未监听端口。首条 70.2 秒（加载 63 秒），后四条 2.6、2.3、1.9、0.9 秒，同一进程，空闲后自动退出。五条均为 −19.0 LUFS，峰值 −2.6 至 −5.5 dBFS，对照超文 −19.6 LUFS。常驻时 MLX 占用 2.93 GiB，峰值 6.20 GiB。
+- 真实 IndexTTS 以 `--serve` 跑两轮，加载 135、87 秒，短句每条 5–10 秒，24.5 秒长文案 28 秒。默认参考 1 条，自选参考 4 条，覆盖三种风格及 WAV、M4A 参考，均为 −19 LUFS 左右。首轮物理内存峰值 9.1 GiB。用 CAMPPlus 比较声纹，参考为库内 Serena 样本时，前两条自选成品与参考相似度 0.79、0.80，与默认超文 0.10、0.08。其余见 `similarity.txt`。未用真人录音，未主观听评。
+- 自定义声音的界面、接口、参考校验已完成。IndexTTS 可用但未写 `indextts_narrator.ready`，页面仍显示未就绪。Qwen3 克隆的 Base 模型未下载，未验证。
+- 日志、脚本和试听在 `data/tts-audition-DoGGOVVz/`。Node 37/37、MCP 13/13、`tts/test_synthesize.py` 4/4、真实 Piper 回归 1/1 通过。工程文件哈希与素材库数量未变。现役服务未重启，常驻在重启后生效。未启动浏览器或渲染，渲染时释放模型仅做了代码复核。
+
+## 2026-12-23 · 启用 IndexTTS 与重启服务
+
+- 经用户确认写入 `data/tts/indextts_narrator.ready`，重启 `local.framebay.studio`，PID 由 84318 变为 8736。首页、脚本及五个只读接口均返回 200，IndexTTS 显示可用及三种风格。克隆仍因缺少 Base 模型未就绪。
+- 经现役服务 `POST /api/voice` 用库内 Serena 素材作参考合成一条温暖风格，HTTP 200，4.1 秒，−19.0 LUFS，峰值 −2.5 dBFS，可播放。共 291 秒，其中加载 281 秒、单条合成 8.4 秒。新增素材 `7d499f4b-c0c4-402f-aea6-8221262c9b86`，工程文件哈希未变。
+- 加载耗时波动大，网页和根 README 的首镜提示由 1–4 分钟改为 1–5 分钟。
+
+## 2026-12-23 · 导出清晰度与帧率、徽标揭示样片
+
+- 工程新增可选 `resolution`（720p、1080p、4k）和 `fps`（24、30、60），网页、HTTP 与 MCP 均支持。缺省为 1080p30，旧工程不改文件，再次导出由 720p24 变为 1080p30。预览仍为 720p。`hyperframes.sh` 增加可选帧率参数，默认 24。
+- 导出改为标注并转换到 BT.709 有限范围。此前为全范围 BT.601，部分播放器可能偏色。
+- 用 `render()` 实导 2 秒片段，1080p30、1080p60、4K30、4K60 分别 3.6、2.8、4.0、7.0 秒。ffprobe 核对尺寸、帧数和色彩标记均正确。片段不含视频素材，含素材的耗时未测。
+- 服务空闲时重启，新选项已生效。在内置浏览器查看页面，选项显示正常，无控制台错误。未改动选项，也未从网页点击导出，以免改动现有工程。
+- 新增 `examples/crest/`，14 秒虚构校徽揭示片。HyperFrames 1080p60 渲染 33 秒，配乐为 `evidence/晚风.wav`，成品 `data/crest-sample.mp4`，约 20 MB，未导入素材库。840 帧无重复帧、无黑场，−19.9 LUFS。抽帧核对了描线对位、转场和文字，未试听配乐，未逐帧观看。
+- 首次渲染时 HyperFrames 将宋体替换为黑体，改用 `@font-face` 的 `local()` 后恢复。
+- Node 39/39、MCP 13/13、`tts/test_synthesize.py` 4/4 通过，`git diff --check` 无误。`tests/live.py` 未运行。`data/project.json` 哈希未变。
+
+## 2026-12-23 · README 整理与 GitHub 私人仓库
+
+- README 开头增加功能介绍、文档索引、代码结构和换机安装步骤，新增样片拼图 `evidence/crest.jpg`。原有 NAS 使用说明保留在后。
+- 将待提交文件复制到无 `data/` 的干净目录，Node 39/39、MCP 13/13 通过。未装依赖时 `tests/voice-api.mjs` 无法加载，因此安装步骤先 `npm run setup` 再测试。未在另一台 Mac 上实际安装。
+- 提交前用常见密钥格式扫描全部历史与工作区，未命中。`data/` 从未入库。推送至私人仓库 `framebay`，只推 `main`，本地 `dispatchdesk/*` 分支不推。

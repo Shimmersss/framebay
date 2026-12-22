@@ -56,6 +56,8 @@ SCENE = fields({
 PROJECT = fields({
     "name": string("工程名"),
     "ratio": RATIO,
+    "resolution": string("导出清晰度，按画面短边计", enum=["720p", "1080p", "4k"], default="1080p"),
+    "fps": {"type": "integer", "description": "导出帧率", "enum": [24, 30, 60], "default": 30},
     "music": string("背景音乐素材 ID，可留空", pattern=ASSET_ID),
     "musicVolume": number("背景音乐音量", 0, maximum=1),
     "scenes": {"type": "array", "description": "按播放顺序排列，合计最多 600 秒",

@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { dep, chrome } from './runtime.mjs'
-import { sizes } from './web/project.js'
-const fps = 24
+import { frameSize } from './web/project.js'
 // Quantize the absolute scene boundaries once, then use the same clock for sound and video.
 export function plan(p, assets) {
+  const { fps } = p
   const inputs = [],
     filters = [],
     tracks = []
@@ -85,14 +85,16 @@ export function plan(p, assets) {
       '0:v',
       '-map',
       '[mix]',
+      // Canvas JPEGs are full-range BT.601. Players expect limited-range BT.709.
+      '-vf',
+      'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,' +
+        'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
       '-c:v',
       'libx264',
       '-preset',
       'veryfast',
       '-crf',
       '17',
-      '-pix_fmt',
-      'yuv420p',
       '-c:a',
       'aac',
       '-b:a',
@@ -103,7 +105,8 @@ export function plan(p, assets) {
   }
 }
 export async function render(p, assets, origin, file, job) {
-  const { counts, frame, args } = plan(p, assets)
+  const { fps } = p,
+    { counts, frame, args } = plan(p, assets)
   const browser = await dep('puppeteer-core').launch({
     executablePath: chrome,
     headless: true,
@@ -120,7 +123,7 @@ export async function render(p, assets, origin, file, job) {
     await page.evaluate(([w, h]) => {
       window.canvas.width = w
       window.canvas.height = h
-    }, sizes[p.ratio])
+    }, frameSize(p.ratio, p.resolution))
     enc = spawn('ffmpeg', [...args, file])
     let stderr = '',
       ended = false,
@@ -144,9 +147,10 @@ export async function render(p, assets, origin, file, job) {
       await page.evaluate((a) => window.openMedia(a), assets.get(s.asset))
       for (let j = 0; j < counts[i]; j++) {
         const data = await page.evaluate(
-          async (s, t) => window.drawFrame(s, t),
+          async (s, t, fps) => window.drawFrame(s, t, fps),
           s,
           j / fps,
+          fps,
         )
         if (ended || enc.stdin.destroyed) throw Error(stderr || '编码进程中断')
         if (!enc.stdin.write(Buffer.from(data, 'base64')))

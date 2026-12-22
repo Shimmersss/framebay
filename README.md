@@ -1,20 +1,71 @@
 # FrameBay · 视频剪辑工作站
 
-在 Mac 上打开 [本机工作站](http://127.0.0.1:47831/)，用文案生成分镜，搭配动态场景或自有素材，合成中文旁白并导出 MP4。浏览器和 AI 工具共用一个当前工程。**编辑会自动保存**，只想检查时请用下方的只读命令。
+在自己的 Mac 上，用文案生成分镜，搭配动态场景或自有素材，合成中文旁白并导出 MP4。素材、文案和配音都在本机处理，不上传。
 
-[HTTP 工程协议](API.md) · [MCP 接入与调用示例](mcp/README.md) · [工作记录](WORKLOG.md) · [界面截图](evidence/desktop.png)
+![工作站界面，早期版本截图](evidence/desktop.png)
+
+- **文案成片**：粘贴文案，自动拆成镜头，也可同步生成旁白
+- **时间线剪辑**：标题、字幕、画面效果、视频原声、旁白和循环配乐
+- **本地中文配音**：Piper、Qwen3-TTS、IndexTTS 2.0，后两种支持三种风格
+- **导出**：720p、1080p、4K，24、30、60 帧，画幅 16:9、9:16、1:1
+- **代码动效**：用 HTML 和着色器制作片头，见[信号之间](examples/signal/README.md)和[徽标揭示](examples/crest/README.md)
+- **AI 操作**：通过 [HTTP](API.md) 或 [MCP](mcp/README.md) 读写工程、配音和渲染
+
+![徽标揭示样片，校名和徽标为虚构](evidence/crest.jpg)
+
+## 文档
+
+| 文件 | 内容 |
+| --- | --- |
+| [API.md](API.md) | HTTP 接口与工程格式 |
+| [mcp/README.md](mcp/README.md) | MCP 接入与调用示例 |
+| [tts/README.md](tts/README.md) | 神经配音的模型、部署和验收 |
+| [WORKLOG.md](WORKLOG.md) | 每次改动和实测记录 |
+| [AGENTS.md](AGENTS.md) | AI 助手在本项目中的工作规则 |
+
+## 代码结构
+
+| 位置 | 作用 |
+| --- | --- |
+| `server.mjs` | 本机 HTTP 服务、工程、素材和任务 |
+| `web/` | 网页界面，以及预览和导出共用的画面绘制 |
+| `render.mjs` | Chrome 逐帧绘制，FFmpeg 编码和混音 |
+| `voice.mjs`、`voice-worker.mjs`、`tts/` | 配音引擎和模型常驻进程 |
+| `mcp/` | MCP 服务 |
+| `examples/` | HyperFrames 片头和配乐源码 |
+| `tests/`、`evidence/` | 自动测试、样片和截图 |
+
+## 在另一台 Mac 上安装
+
+仓库不含 `data/`，里面的模型、素材、工程和成片需自行准备或备份。先安装 Node.js ≥ 22.19.0、Python 3、FFmpeg（libx264、AAC）和 Google Chrome，再在克隆目录中执行。第一条会联网安装依赖，并下载两套 Piper 模型。
+
+```sh
+npm run setup
+npm test
+bash 启动工作站.command
+```
+
+启动后打开 [http://127.0.0.1:47831](http://127.0.0.1:47831/)。下面几处写有原机器的绝对路径，换机器时需要修改。
+
+- [.codex/config.toml](.codex/config.toml) 和 [mcp/mcp.json](mcp/mcp.json) 中 `mcp/server.py` 的位置
+- [tts/synthesize.py](tts/synthesize.py) 中的 `TTS_HOME`，仅神经配音需要。模型体积较大，且需要 Apple 芯片，部署见[适配器说明](tts/README.md)
+
+以下各节是原机器的日常使用说明，路径以 NAS 为准。
 
 ## 在 NAS 主目录使用
+
+浏览器和 AI 工具共用一个当前工程。**编辑会自动保存**，只想检查时请用下方的只读命令。
 
 NAS 挂载点为 `<项目目录>`。代码和数据在 NAS，Node、Chrome、FFmpeg 与语音推理在这台 Mac 上运行。服务只绑定 `127.0.0.1:47831`，请使用上面的地址。工作树里的脚本和 MCP 也会访问这个固定端口，**切换目录无法隔离正在运行的工程**。
 
 ### 只读检查
 
-从项目根目录运行。前两条测试无需主服务，使用本机 FFmpeg 和 ffprobe，在本工作树的 `data/verify-catalog-*`、`data/verify-mcp-catalog-*` 和 `data/verify-reference-*` 保留独立样例，不写当前工程或用户素材库。分别检查模板和配音的 HTTP 处理、分镜、媒体边界与混音计划，以及 MCP 子进程协议、请求构造与参数边界。最后一组命令需要已有服务，正常应各返回 HTTP 200，不打印工程或素材内容。
+从项目根目录运行。前三条测试无需主服务，使用本机 FFmpeg 和 ffprobe，在本工作树的 `data/verify-catalog-*`、`data/verify-mcp-catalog-*` 和 `data/verify-reference-*` 保留独立样例，不写当前工程或用户素材库。分别检查模板和配音的 HTTP 处理、分镜、媒体边界与混音计划，以及 MCP 子进程协议、请求构造与参数边界。最后一组命令需要已有服务，正常应各返回 HTTP 200，不打印工程或素材内容。
 
 ```sh
 node --test tests/*.mjs
 python3 -B mcp/test_server.py -v
+python3 -B tts/test_synthesize.py -v
 lsof -nP -iTCP:47831 -sTCP:LISTEN
 for endpoint in / /api/project /api/assets /api/templates /api/voices; do
   curl --noproxy '*' -fsS --max-time 5 -o /dev/null -w "$endpoint %{http_code}\n" "http://127.0.0.1:47831$endpoint"
@@ -57,7 +108,9 @@ cd "<项目目录>" && bash '启动工作站.command'
 
 **仅使用本地自生成、本人自有或明确获授权的声音。** 从「导入」添加 3–15 秒的清晰人声，在「参考音频」中选取并试听，时长不符的音频不可选。更换参考后重新填写转写。生成后可在「配音轨」试听，成功的配音自动挂载并保存，失败不替换原配音。服务仅在本机处理素材和文案。Qwen 模型采用 [Apache-2.0](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base)，IndexTTS 受 [bilibili 模型许可](https://github.com/index-tts/index-tts/blob/main/LICENSE)约束，商用需复核。模型许可不代替声音授权。
 
-安装脚本只准备 Piper。神经引擎的权重、就绪标记及验收方法见[适配器说明](tts/README.md)。一次只处理一条配音。Piper 子进程限时 90 秒，神经引擎默认 900 秒，可用 `FRAMEBAY_TTS_TIMEOUT_SECONDS` 配置。
+安装脚本只准备 Piper。神经引擎的权重、就绪标记及验收方法见[适配器说明](tts/README.md)。一次只处理一条配音。Piper 子进程限时 90 秒，神经引擎每条默认 900 秒，含首次加载，可用 `FRAMEBAY_TTS_TIMEOUT_SECONDS` 配置。
+
+神经引擎加载后常驻，同一音色连续配音直接复用。空闲 180 秒（`FRAMEBAY_TTS_IDLE_SECONDS`，0–99999 的整数）、切换到另一神经音色、合成失败或提交渲染时释放。实测首条约 1–5 分钟，后续每条几秒到半分钟，随文案长度变化。Qwen3 与 IndexTTS 的新配音统一到约 −19 LUFS，接近超文，峰值限制在 −1.5 dBFS。Piper 和已有素材不变。
 
 可在工作树根目录用现有 NAS 模型做离线回归。以下命令通过生产 HTTP 处理器生成两条真实配音，WAV 和元数据保留在本工作树的 `data/verify-voice-*/data/assets/`，不监听端口，不写当前工程。
 
@@ -123,7 +176,7 @@ MCP 不提供文件上传，导入请用网页或 `node import.mjs 文件路径`
 bash hyperframes.sh examples/signal data/signal-demo.mp4
 ```
 
-[包装脚本](hyperframes.sh) 接受作品目录和相对输出路径，禁用遥测及更新检查，以单 worker、24 fps 渲染，再调用 [import.mjs](import.mjs) 上传到本机素材库。刷新网页后可选用该视频。省略输出路径会指向已收录的 `evidence/信号之间.mp4`，复测请另取文件名。[示例说明](examples/signal/README.md) 另有只渲染、不导入的 30 fps 命令。
+[包装脚本](hyperframes.sh) 接受作品目录、相对输出路径和可选帧率（默认 24），禁用遥测及更新检查，以单 worker 渲染，再调用 [import.mjs](import.mjs) 上传到本机素材库。刷新网页后可选用该视频。省略输出路径会指向已收录的 `evidence/信号之间.mp4`，复测请另取文件名。[示例说明](examples/signal/README.md) 另有只渲染、不导入的 30 fps 命令。[徽标揭示](examples/crest/README.md) 是 14 秒、1080p60 的校徽片头样片。
 
 ## 既有验收证据（03edb2c）
 
@@ -132,6 +185,7 @@ bash hyperframes.sh examples/signal data/signal-demo.mp4
 | [MCP 实测记录](evidence/mcp-live.txt) | 7 个工具名、任务完成进度 100%、8 秒 1280 × 720 H.264 共 192 帧及 AAC。记录未逐条列出调用参数。 |
 | [远方的回声](evidence/远方的回声.mp4) · [镜头拼图](evidence/scenes.jpg) | 12 秒、1280 × 720、24 fps、288 帧，含 AAC 音轨 |
 | [信号之间](evidence/信号之间.mp4) · [片头画面](evidence/signal.jpg) | 5 秒、1280 × 720、24 fps、120 帧，无音轨 |
+| [徽标揭示画面](evidence/crest.jpg) | 6 个时间点的拼图。原片 14 秒、1080p60，在本机 `data/crest-sample.mp4`，不入库 |
 | [工作站界面](evidence/ui.jpg) · [旁白](evidence/voice.wav) · [配乐](evidence/晚风.wav) | 交接验收包括前端批量配音导出、文案成片与撤销。截图和样片用于查看结果，操作复测按上文执行。 |
 
 只读核对仓库成片，无需启动服务。
@@ -147,7 +201,7 @@ done
 
 - 一个当前工程，按镜头顺序剪辑。带配音的镜头需先解除配音再分割。每段 0.5–60 秒，1–60 镜，总计不超过 600 秒。分镜输入最多 4800 字，每句最多 200 字，单镜标题 80 字、字幕 200 字、旁白 300 字。
 - 图片支持 JPG、PNG、WebP，音频支持 MP3、WAV、M4A、AAC、OGG。视频支持 MP4、MOV、WebM 容器，服务检查 H.264、VP8、VP9、AV1 编码，预览和渲染还依赖 Chrome 解码。单文件上限 2 GiB。
-- 工作站固定 24 fps，横屏 1280 × 720、竖屏 720 × 1280、方形 1080 × 1080。Chrome 逐帧绘制，FFmpeg 混合视频原声、旁白和循环配乐。配音一次一个请求，渲染串行，运行中和排队合计最多 4 个。任务状态只在内存中，重启后需到 `data/exports/` 查找已有文件。
+- 预览上方可选导出清晰度 720p、1080p、4K（画面短边 720、1080、2160 像素）和帧率 24、30、60，随工程保存，默认 1080p 30 帧，旧工程同样按默认导出。成片为 H.264、BT.709 有限范围。代码动画和文字按目标尺寸重绘，导入的图片和视频受原始分辨率与帧率限制。预览固定 720p。Chrome 逐帧绘制，FFmpeg 混合视频原声、旁白和循环配乐。配音一次一个请求，渲染串行，运行中和排队合计最多 4 个。任务状态只在内存中，重启后需到 `data/exports/` 查找已有文件。
 
 ## GitHub 选型与授权提示
 

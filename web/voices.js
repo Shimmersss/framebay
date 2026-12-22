@@ -118,7 +118,7 @@ export function voiceStatus(voice, settings, assets, legacy = false) {
   const request = { voice: voice.id, speed, ...(style ? { style } : {}) }
   if (voice.supportsReference && referenceAssetId) request.referenceAssetId = referenceAssetId
   if (voice.requiresReferenceText) request.referenceText = text
-  const wait = voice.engine.toLowerCase() === 'piper' ? '约 1–2 秒' : '单镜冷启动约 4–7 分钟'
+  const wait = voice.engine.toLowerCase() === 'piper' ? '约 1–2 秒' : '首镜约 1–5 分钟，后续每镜几秒到半分钟'
   const message = legacy ? '旧版 Piper 接口可用，模型状态在合成时确认。'
     : [voice.version, '已就绪', wait].filter(Boolean).join(' · ')
   return { invalidSpeed, invalidTranscript, message, request }
@@ -136,7 +136,7 @@ export function voiceProgress(voice, style, current, total, seconds) {
   const phase = neural && seconds >= 420 ? '等待时间较长，仍在等待本机返回结果'
     : neural && seconds < 5 ? '正在启动本地引擎' : '正在本机合成语音'
   const message = phase + '（第 ' + current + '/' + total + ' 镜）'
-  let hint = neural ? '每镜冷启动约 4–7 分钟。' : ''
-  if (neural && total > 1) hint += '共 ' + total + ' 镜，预计约 ' + (4 * total) + '–' + (7 * total) + ' 分钟。'
+  let hint = neural ? '首次需加载模型，约 1–5 分钟。' : ''
+  if (neural && total > 1) hint += '共 ' + total + ' 镜，后续每镜几秒到半分钟。'
   return { title, message, elapsed: '本镜已等待 ' + time, hint: hint + '合成期间请勿关闭页面。' }
 }

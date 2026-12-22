@@ -10,21 +10,23 @@ const sequence = (first, count) => Array.from({ length: count }, (_, i) => first
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9)
 
 test('the live cut samples inside all 84 second-shot frame intervals', () => {
-  const { counts, frame } = plan({ scenes }, new Map())
+  const { counts, frame } = plan({ scenes, fps: 24 }, new Map())
   assert.deepEqual(counts, [108, 84])
   assert.equal(frame, 192)
-  const samples = sequence(0, counts[1]).map((i) => captureTime(scenes[1], i / 24, 12))
+  const samples = sequence(0, counts[1]).map((i) => captureTime(scenes[1], i / 24, 12, 24))
   assert.deepEqual(samples.map((t) => Math.floor(t * 24)), sequence(96, 84))
   samples.forEach((t, i) => near(t, (96 + i + 0.5) / 24))
 })
 
 test('the sample uses the exact trim and stays within the scene and media ends', () => {
-  near(captureTime(scenes[0], 0, 5), 0.4 + 1 / 48)
-  near(captureTime({ start: 0, duration: 1.01 }, 1, 2), 1.005)
+  near(captureTime(scenes[0], 0, 5, 24), 0.4 + 1 / 48)
+  near(captureTime({ start: 0, duration: 1.01 }, 1, 2, 24), 1.005)
   const tail = { start: 0, duration: 1.04 }
-  near(captureTime(tail, 1, 1.01), 1.005)
-  near(captureTime(tail, 1, 1), 0.999)
-  assert.equal(captureTime({ start: 0, duration: 1 }, 0, 0), 0)
+  near(captureTime(tail, 1, 1.01, 24), 1.005)
+  near(captureTime(tail, 1, 1, 24), 0.999)
+  assert.equal(captureTime({ start: 0, duration: 1 }, 0, 0, 24), 0)
+  // Faster output samples the middle of its own shorter interval.
+  near(captureTime(scenes[0], 0.5, 5, 60), 0.9 + 1 / 120)
 })
 
 const exported = process.env.FRAMEBAY_VERIFY_EXPORT

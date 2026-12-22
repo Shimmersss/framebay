@@ -218,6 +218,6 @@ test('status names the model version or the missing input, and progress counts b
   const step = voiceProgress(clone, 'neutral', 2, 3, 65)
   assert.match(step.message, /第 2\/3 镜/)
   assert.match(step.elapsed, /01:05/)
-  assert.match(step.hint, /12–21 分钟/)
+  assert.match(step.hint, /首次需加载模型，约 1–5 分钟.*共 3 镜，后续每镜几秒到半分钟/)
   assert.doesNotMatch(voiceProgress(directory[0], undefined, 1, 1, 0).hint, /分钟/)
 })

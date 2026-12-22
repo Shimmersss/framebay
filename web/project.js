@@ -1,7 +1,11 @@
-export const sizes = {
-  '16:9': [1280, 720],
-  '9:16': [720, 1280],
-  '1:1': [1080, 1080],
+export const ratios = ['16:9', '9:16', '1:1']
+// Pixels on the short side of the frame.
+export const resolutions = { '720p': 720, '1080p': 1080, '4k': 2160 }
+export const frameRates = [24, 30, 60]
+export function frameSize(ratio, resolution) {
+  const sides = ratio.split(':').map(Number)
+  const unit = resolutions[resolution] / Math.min(...sides)
+  return sides.map((n) => n * unit)
 }
 export const styles = { dune: '暮色沙丘', orbit: '环形轨道', wave: '潮汐频谱' }
 export const effects = {
@@ -76,10 +80,16 @@ export function validate(p, assets) {
   check(
     p &&
       str(p.name, 80).trim() &&
-      typeof p.ratio === 'string' &&
-      Object.hasOwn(sizes, p.ratio),
+      ratios.includes(p.ratio),
     '请检查工程名与比例',
   )
+  // Projects saved before these options existed use the defaults.
+  const { resolution = '1080p', fps = 30 } = p
+  check(
+    typeof resolution === 'string' && Object.hasOwn(resolutions, resolution),
+    '清晰度须为 720p、1080p 或 4k',
+  )
+  check(frameRates.includes(fps), '帧率须为 24、30 或 60')
   check(
     Array.isArray(p.scenes) && p.scenes.length && p.scenes.length <= 60,
     '需要 1 至 60 个镜头',
@@ -125,6 +135,8 @@ export function validate(p, assets) {
   return {
     name: p.name,
     ratio: p.ratio,
+    resolution,
+    fps,
     scenes,
     music: ref(p.music ?? '', true),
     musicVolume: num(p.musicVolume ?? 0.18, 0, 1),

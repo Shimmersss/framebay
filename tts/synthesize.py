@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Synthesize one UTF-8 narration using locally provisioned MLX weights."""
+"""Synthesize narration using locally provisioned MLX weights.
+
+One-shot mode reads a single narration from stdin. With --serve the loaded model
+stays resident: one JSON job per stdin line, one JSON reply per stdout line, until
+stdin closes or a job fails.
+"""
 
 import argparse
 from contextlib import contextmanager
@@ -9,6 +14,7 @@ import math
 import os
 from importlib.metadata import version
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -35,6 +41,10 @@ INDEX_EMOTIONS = {
     "warm": ({"happy": 0.18, "calm": 0.70}, 0.55),
     "tense": ({"melancholic": 0.25, "calm": 0.60, "afraid": 0.10}, 0.55),
 }
+# Average of the existing Piper Chaowen clips, so the engines can share one timeline.
+TARGET_LUFS = -19.0
+MAX_GAIN_DB = 20.0
+PEAK_LIMIT = 10 ** (-1.5 / 20)
 
 
 @contextmanager
@@ -60,7 +70,7 @@ def read_weight(path):
 @contextmanager
 def memory_weights(mx):
     # Both upstream loaders call mx.load(path) internally, including the Qwen
-    # speech tokenizer. Scope the override to construction in this one-shot CLI.
+    # speech tokenizer. Scope the override to model construction.
     load = mx.load
 
     def load_weight(file, *args, **kwargs):
@@ -95,15 +105,6 @@ def configure_offline_cache():
     )
 
 
-def qwen_options(home, voice, style):
-    variant = CATALOG["qwen"][voice]
-    if voice == "qwen3_clone" and style != "neutral":
-        raise ValueError("Qwen3 Base 克隆仅支持 neutral（自然）")
-    if not qwen_ready(home, voice):
-        raise FileNotFoundError(f"{variant['dir']} 权重、分词器或配置未就绪")
-    return variant["dir"], QWEN_INSTRUCTIONS[style] if voice == "qwen3_narrator" else None
-
-
 def narration_input(voice, raw, reference, assets):
     if reference is not None:
         if voice not in ("qwen3_clone", "indextts_narrator"):
@@ -132,25 +133,30 @@ def narration_input(voice, raw, reference, assets):
     return raw.strip(), transcript
 
 
-def generate_qwen(model_dir, text, instruct, reference, transcript):
+def load_qwen(model_dir, voice):
     import mlx.core as mx
 
     with timed("load"):
-        import numpy as np
         from mlx_audio.tts.utils import load_model
 
         with memory_weights(mx):
             model = load_model(model_dir, lazy=False)
     with timed("warmup"):
-        expected = "base" if reference else "custom_voice"
+        expected = CATALOG["qwen"][voice]["type"]
         if model.config.tts_model_size != "1b7" or model.config.tts_model_type != expected:
             raise RuntimeError("Qwen3 需要匹配的 1.7B 模型")
         if model.speech_tokenizer is None:
             raise RuntimeError("Qwen3 语音分词器加载失败")
-        if reference and (model.speaker_encoder is None or not model.speech_tokenizer.has_encoder):
+        if expected == "base" and (model.speaker_encoder is None or not model.speech_tokenizer.has_encoder):
             raise RuntimeError("Qwen3 Base 缺少克隆所需编码器")
         mx.eval(model.parameters(), model.speech_tokenizer.parameters())
         mx.synchronize()
+    return model
+
+
+def generate_qwen(model, text, instruct, reference, transcript):
+    import numpy as np
+
     with timed("synth"):
         if reference:
             results = model.generate(text=text, lang_code="Chinese",
@@ -239,22 +245,42 @@ def index_reference(reference):
         yield wav
 
 
-def generate_index(model_dir, reference, text, style):
+def warm_index(model):
     import mlx.core as mx
 
-    with timed("load"):
-        model = load_index(model_dir)
+    mx.eval(model.gpt.parameters(), model.s2mel_mlx.parameters(), model.bigvgan_mlx.parameters(),
+            model._vq2emb_codebook, model._vq2emb_weight, model._vq2emb_weight_2d, model._vq2emb_bias)
+    mx.synchronize()
+
+
+def generate_index(model, reference, text, style):
+    import mlx.core as mx
+
     with index_reference(reference) as wav:
-        with timed("warmup"):
-            mx.eval(model.gpt.parameters(), model.s2mel_mlx.parameters(), model.bigvgan_mlx.parameters(),
-                    model._vq2emb_codebook, model._vq2emb_weight, model._vq2emb_weight_2d, model._vq2emb_bias)
-            mx.synchronize()
+        with timed("reference"):
             model._process_reference_audio(str(wav))
             mx.synchronize()
         with timed("synth"):
             emotion, alpha = INDEX_EMOTIONS[style]
             audio = model.generate(text=text, reference_audio=str(wav), emotion=emotion, emo_alpha=alpha)
             return audio, 22050
+
+
+def loudness_filter(ffmpeg, source, tempo):
+    """Two-pass gain towards TARGET_LUFS. The limiter only catches remaining peaks."""
+    report = subprocess.run(
+        [ffmpeg, "-hide_banner", "-nostats", "-nostdin", "-i", str(source),
+         "-af", ",".join([*tempo, "ebur128"]), "-f", "null", "-"],
+        check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
+    ).stderr
+    measured = re.findall(r"^\s+I:\s+(-?[\d.]+) LUFS", report, re.M)
+    if not measured:
+        raise RuntimeError("无法测量配音响度")
+    loudness = float(measured[-1])
+    # Clips below one 400 ms gating block report the -70 floor. Leave them unchanged.
+    gain = 0.0 if loudness <= -70 else max(-MAX_GAIN_DB, min(MAX_GAIN_DB, TARGET_LUFS - loudness))
+    limiter = f"alimiter=level=false:limit={PEAK_LIMIT:.4f}:latency=1"
+    return ",".join([*tempo, f"volume={gain:.2f}dB", limiter]), loudness, gain
 
 
 def publish_wav(audio, sample_rate, speed, output, ffmpeg):
@@ -266,17 +292,17 @@ def publish_wav(audio, sample_rate, speed, output, ffmpeg):
 
     with tempfile.TemporaryDirectory(prefix=".framebay-tts-", dir=output.parent) as directory:
         native = Path(directory) / "native.wav"
-        sf.write(native, audio, sample_rate, subtype="PCM_16")
-        final = native
-        if ffmpeg:
-            final = Path(directory) / "atempo.wav"
-            subprocess.run(
-                [
-                    ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(native),
-                    "-af", f"atempo={speed}", "-c:a", "pcm_s16le", str(final),
-                ],
-                check=True,
-            )
+        # Float keeps peaks above full scale intact until the limiter.
+        sf.write(native, audio, sample_rate, subtype="FLOAT")
+        final = Path(directory) / "final.wav"
+        filters, loudness, gain = loudness_filter(ffmpeg, native, [] if speed == 1 else [f"atempo={speed}"])
+        subprocess.run(
+            [
+                ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(native),
+                "-af", filters, "-ar", str(sample_rate), "-c:a", "pcm_s16le", str(final),
+            ],
+            check=True,
+        )
 
         with wave.open(str(final), "rb") as wav:
             duration = wav.getnframes() / wav.getframerate()
@@ -288,44 +314,54 @@ def publish_wav(audio, sample_rate, speed, output, ffmpeg):
         if os.path.lexists(output):
             raise FileExistsError(output)
         os.replace(final, output)
-    return duration, size, 20 * math.log10(rms)
+    print(f"wav={size} bytes duration={duration:.3f}s rms={20 * math.log10(rms):.2f}dBFS "
+          f"loudness={loudness:.1f}LUFS gain={gain:+.1f}dB", file=sys.stderr, flush=True)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--voice", required=True, choices=PACKAGES)
-    parser.add_argument("--style", required=True, choices=LABELS)
-    parser.add_argument("--speed", required=True, type=float)
-    parser.add_argument("--reference-audio", type=Path, help="服务解析的本地音频素材绝对路径")
-    parser.add_argument("--output", required=True, type=Path)
-    args = parser.parse_args()
-    if not 0.75 <= args.speed <= 1.5:
-        parser.error("--speed 必须在 0.75 到 1.5 之间")
-    if not args.output.is_absolute() or args.output.suffix.lower() != ".wav":
-        parser.error("--output 必须是绝对 WAV 路径")
-    if not args.output.parent.is_dir() or os.path.lexists(args.output):
-        parser.error("--output 的父目录必须存在，且输出路径必须未使用")
-    ffmpeg = None
-    if args.speed != 1.0:
-        ffmpeg = shutil.which("ffmpeg")
-        if not ffmpeg:
-            parser.error("调整语速需要 ffmpeg")
+def check_job(voice, style, speed, output, raw, reference):
+    """Validate one job without touching the model. Raises ValueError."""
+    if style not in LABELS:
+        raise ValueError("无效的风格")
+    if type(speed) not in (int, float) or not 0.75 <= speed <= 1.5:
+        raise ValueError("语速必须在 0.75 到 1.5 之间")
+    if not output.is_absolute() or output.suffix.lower() != ".wav":
+        raise ValueError("输出必须是绝对 WAV 路径")
+    if not output.parent.is_dir() or os.path.lexists(output):
+        raise ValueError("输出的父目录必须存在，且输出路径必须未使用")
+    if voice == "qwen3_clone" and style != "neutral":
+        raise ValueError("Qwen3 Base 克隆仅支持 neutral（自然）")
+    text, transcript = narration_input(voice, raw, reference, Path.cwd() / "data/assets")
+    return {"style": style, "speed": speed, "output": output,
+            "text": text, "transcript": transcript, "reference": reference}
 
-    try:
-        reference = args.reference_audio
-        package = PACKAGES[args.voice]
-        try:
-            text, transcript = narration_input(args.voice, sys.stdin.buffer.read().decode("utf-8"),
-                                               reference, Path.cwd() / "data/assets")
-            if args.voice in CATALOG["qwen"]:
-                model_name, instruct = qwen_options(TTS_HOME, args.voice, args.style)
-        except ValueError as error:
-            parser.error(str(error))
-        if args.voice == "indextts_narrator":
+
+def serve_job(voice, line):
+    job = json.loads(line)
+    raw = job["text"]
+    if voice == "qwen3_clone":
+        raw = json.dumps({"text": raw, "referenceText": job.get("referenceText")})
+    reference = job.get("referenceAudio")
+    return check_job(voice, job["style"], job["speed"], Path(job["output"]), raw,
+                     Path(reference) if reference else None)
+
+
+class Engine:
+    """One loaded model. The process serves a single voice for its whole life."""
+
+    def __init__(self, voice):
+        self.voice = voice
+        self.ffmpeg = shutil.which("ffmpeg")
+        if not self.ffmpeg:
+            raise FileNotFoundError("统一响度和调整语速需要 ffmpeg")
+        self.qwen = voice in CATALOG["qwen"]
+        if self.qwen:
+            model_name = CATALOG["qwen"][voice]["dir"]
+            if not qwen_ready(TTS_HOME, voice):
+                raise FileNotFoundError(f"{model_name} 权重、分词器或配置未就绪")
+        else:
+            model_name = CATALOG["index"]
             if not index_ready(TTS_HOME):
                 raise FileNotFoundError("IndexTTS 本地权重、辅助资源或参考音频未就绪")
-            model_name = CATALOG["index"]
-            reference = reference or TTS_HOME / "indextts_reference.wav"
             # MLX 0.33 reads these on first use. Limit only the Index worker.
             os.environ.setdefault("MLX_MAX_OPS_PER_BUFFER", "10")
             os.environ.setdefault("MLX_MAX_MB_PER_BUFFER", "20")
@@ -337,18 +373,73 @@ def main():
         if not mx.metal.is_available():
             raise RuntimeError("MLX Metal 不可用")
         mx.set_default_device(mx.gpu)
-        print(f"{args.voice} {package}={version(package)} mlx={version('mlx')} "
-              f"model={model_name} style={args.style} speed={args.speed:g}", file=sys.stderr, flush=True)
-        start = time.perf_counter()
-        if args.voice in CATALOG["qwen"]:
-            audio, sample_rate = generate_qwen(model_dir, text, instruct, reference, transcript)
+        package = PACKAGES[voice]
+        print(f"{voice} {package}={version(package)} mlx={version('mlx')} model={model_name}",
+              file=sys.stderr, flush=True)
+        if self.qwen:
+            self.model = load_qwen(model_dir, voice)
         else:
-            audio, sample_rate = generate_index(model_dir, reference, text, args.style)
-        synth_time = time.perf_counter() - start
-        duration, size, rms_dbfs = publish_wav(audio, sample_rate, args.speed, args.output, ffmpeg)
-        print(f"wav={size} bytes duration={duration:.3f}s rms={rms_dbfs:.2f}dBFS "
-              f"load_and_synth={synth_time:.2f}s elapsed={time.perf_counter() - start:.2f}s "
-              f"mlx_peak={mx.get_peak_memory() / 2**30:.2f}GiB", file=sys.stderr)
+            with timed("load"):
+                self.model = load_index(model_dir)
+            with timed("warmup"):
+                warm_index(self.model)
+
+    def speak(self, job):
+        import mlx.core as mx
+
+        start = time.perf_counter()
+        if self.qwen:
+            instruct = QWEN_INSTRUCTIONS[job["style"]] if self.voice == "qwen3_narrator" else None
+            audio, sample_rate = generate_qwen(self.model, job["text"], instruct, job["reference"], job["transcript"])
+        else:
+            reference = job["reference"] or TTS_HOME / "indextts_reference.wav"
+            audio, sample_rate = generate_index(self.model, reference, job["text"], job["style"])
+        publish_wav(audio, sample_rate, job["speed"], job["output"], self.ffmpeg)
+        # Return scratch buffers to the system while the weights wait for the next clip.
+        mx.clear_cache()
+        print(f"clip={time.perf_counter() - start:.2f}s style={job['style']} speed={job['speed']:g} "
+              f"mlx_active={mx.get_active_memory() / 2**30:.2f}GiB mlx_peak={mx.get_peak_memory() / 2**30:.2f}GiB",
+              file=sys.stderr, flush=True)
+
+
+def serve(voice):
+    # Model libraries print to stdout. Keep the original stream for replies only.
+    with os.fdopen(os.dup(1), "w", encoding="utf-8") as replies:
+        os.dup2(2, 1)
+        engine = None
+        for line in sys.stdin.buffer:
+            job = serve_job(voice, line)
+            engine = engine or Engine(voice)
+            engine.speak(job)
+            print('{"ok":true}', file=replies, flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--voice", required=True, choices=PACKAGES)
+    parser.add_argument("--serve", action="store_true", help="常驻模式，从 stdin 逐行接收 JSON 任务")
+    parser.add_argument("--style", choices=LABELS)
+    parser.add_argument("--speed", type=float)
+    parser.add_argument("--reference-audio", type=Path, help="服务解析的本地音频素材绝对路径")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    single = (args.style, args.speed, args.output)
+    if args.serve:
+        if any(value is not None for value in (*single, args.reference_audio)):
+            parser.error("--serve 只与 --voice 一起使用")
+    elif any(value is None for value in single):
+        parser.error("需要 --style、--speed 和 --output")
+
+    try:
+        if args.serve:
+            serve(args.voice)
+            return 0
+        try:
+            job = check_job(args.voice, args.style, args.speed, args.output,
+                            sys.stdin.buffer.read().decode("utf-8"), args.reference_audio)
+        except ValueError as error:
+            parser.error(str(error))
+        Engine(args.voice).speak(job)
     except Exception as error:
         print(f"{args.voice} {type(error).__name__}: {error}", file=sys.stderr)
         return 1

@@ -11,7 +11,8 @@ import server
 
 sys.path.insert(0, str(server.ROOT))
 try:
-    from tts.synthesize import INDEX_EMOTIONS, QWEN_INSTRUCTIONS, narration_input, qwen_options
+    from tts.catalog import qwen_ready
+    from tts.synthesize import INDEX_EMOTIONS, QWEN_INSTRUCTIONS, narration_input
 finally:
     sys.path.pop(0)
 
@@ -243,13 +244,10 @@ class RequestTests(unittest.TestCase):
 
         qwen_files({"dir": "Qwen3-TTS-12Hz-0.6B-CustomVoice-4bit", "type": "custom_voice"}, "0b6", 4)
         check_schema()
-        with self.assertRaisesRegex(FileNotFoundError, "1.7B"):
-            qwen_options(home, "qwen3_narrator", "neutral")
+        self.assertFalse(qwen_ready(home, "qwen3_narrator"))
         base = catalog["qwen"]["qwen3_clone"]
         qwen_files(base)
-        self.assertEqual(qwen_options(home, "qwen3_clone", "neutral"), (base["dir"], None))
-        with self.assertRaisesRegex(ValueError, "neutral"):
-            qwen_options(home, "qwen3_clone", "warm")
+        self.assertTrue(qwen_ready(home, "qwen3_clone"))
         check_schema()
         custom = catalog["qwen"]["qwen3_narrator"]
         folder = qwen_files(custom)
@@ -257,9 +255,8 @@ class RequestTests(unittest.TestCase):
         write(home / "qwen3_narrator.ready", "model_revision=" + "b" * 40)
         check_schema()
         write(home / "qwen3_narrator.ready", "model_revision=" + "a" * 40)
-        for style, prompt in QWEN_INSTRUCTIONS.items():
-            self.assertTrue(prompt)
-            self.assertEqual(qwen_options(home, "qwen3_narrator", style), (custom["dir"], prompt))
+        self.assertTrue(all(QWEN_INSTRUCTIONS.values()))
+        self.assertTrue(qwen_ready(home, "qwen3_narrator"))
         check_schema("qwen3_narrator")
         for filename in catalog["indexFiles"]:
             write(home / "models" / catalog["index"] / filename)

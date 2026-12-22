@@ -240,7 +240,7 @@ test('reference parameters reject missing IDs, paths, incompatible voices and mi
   }
 })
 
-test('local audio goes through registration and real decoding, only the resolved path reaches argv', async (t) => {
+test('local audio goes through registration and real decoding, only the resolved path reaches the worker', async (t) => {
   fs.mkdirSync(resolve(import.meta.dirname, '../data'), { recursive: true })
   const root = fs.mkdtempSync(resolve(import.meta.dirname, '../data/verify-reference-'))
   t.diagnostic(root)
@@ -259,17 +259,19 @@ test('local audio goes through registration and real decoding, only the resolved
   assert.match((await synth(input)).body.error, /未就绪/)
   const { voices } = (await request('/api/voices')).body
   const clone = voices.find((v) => v.id === input.voice)
-  const { args, stdin } = voiceWorkerInput(clone, input, 'out.wav', await referenceFile(id))
-  assert.deepEqual(args.slice(-2), ['--reference-audio', resolve(file)])
-  assert.ok(!args.includes(line) && !args.includes(input.referenceText))
-  assert.deepEqual(JSON.parse(stdin), { text: line, referenceText: input.referenceText })
+  const { args, job } = voiceWorkerInput(clone, input, 'out.wav', await referenceFile(id))
+  // Narration, transcript and paths stay out of the process list.
+  assert.deepEqual(args, ['tts/synthesize.py', '--voice', 'qwen3_clone', '--serve'])
+  assert.deepEqual(job, { text: line, style: 'neutral', speed: 1, output: resolve('out.wav'),
+    referenceAudio: resolve(file), referenceText: input.referenceText })
   assert.deepEqual(voiceAsset(clone, 'neutral', '雨停了', id), {
     name: 'Qwen3 · 克隆 · 自然 · 雨停了', voiceId: clone.id, engine: 'qwen3',
     style: 'neutral', referenceAssetId: id,
   })
   const index = voices.find((v) => v.engine === 'indextts')
-  assert.equal(voiceWorkerInput(index, input, 'out.wav', resolve(file)).stdin, line)
-  assert.equal(voiceWorkerInput(index, { text: line }, 'out.wav').args.includes('--reference-audio'), false)
+  assert.equal('referenceText' in voiceWorkerInput(index, input, 'out.wav', resolve(file)).job, false)
+  assert.deepEqual(voiceWorkerInput(index, { text: line, style: 'warm', speed: 1.2 }, 'out.wav').job,
+    { text: line, style: 'warm', speed: 1.2, output: resolve('out.wav') })
   assert.equal(voiceAsset(index, 'warm', line, id).referenceAssetId, id)
   assert.deepEqual(voiceWorkerInput(voices[0], { text: line }, 'out.wav'), {
     args: ['voice.mjs', 'chaowen', '1', 'out.wav'], stdin: line,

@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>徽标揭示 · 远山大学（虚构）</title>
+  <style>
+    /* Own names keep HyperFrames from substituting the installed macOS fonts. */
+    @font-face { font-family: CrestSerif; font-weight: 700; src: local("STSongti-SC-Bold"), local("Songti SC Bold"); }
+    @font-face { font-family: CrestSerif; font-weight: 400; src: local("STSongti-SC-Regular"), local("Songti SC Regular"); }
+    @font-face { font-family: CrestBrush; src: local("STXingkaiSC-Bold"), local("Xingkai SC Bold"), local("STKaitiSC-Bold"); }
+    @font-face { font-family: CrestLatin; src: local("AvenirNext-DemiBold"), local("Avenir Next Demi Bold"); }
+    html, body { margin: 0; background: #03050a; }
+    #crest { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+    #scene, #lines { position: absolute; inset: 0; width: 1920px; height: 1080px; display: block; }
+    #lines text { font-family: CrestSerif, serif; fill: #fff; }
+    #lines .title { font-size: 66px; font-weight: 700; fill: #f7ecd2; }
+    #lines .line { font-size: 32px; font-weight: 700; }
+    #lines .brush { font-family: CrestBrush, serif; }
+    #lines .latin { font-family: CrestLatin, sans-serif; }
+  </style>
+</head>
+<body>
+  <main id="crest" data-composition-id="crest" data-start="0" data-duration="14"
+    data-width="1920" data-height="1080" data-fps="60">
+    <canvas id="scene" width="1920" height="1080"></canvas>
+    <svg id="lines" viewBox="0 0 1920 1080" aria-label="远山大学徽标">
+      <defs>
+        <radialGradient id="spark">
+          <stop stop-color="#fff"/><stop offset=".16" stop-color="#fff6dc" stop-opacity=".95"/>
+          <stop offset=".45" stop-color="#ffd99a" stop-opacity=".28"/><stop offset="1" stop-color="#ffc878" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="blue" cx=".42" cy=".34" r=".78">
+          <stop stop-color="#2f7fd0"/><stop offset="1" stop-color="#0c4c97"/>
+        </radialGradient>
+        <path id="arcTop" d="M 658 540 A 302 302 0 0 1 1262 540"/>
+        <path id="arcBottom" d="M 632 540 A 328 328 0 0 0 1288 540"/>
+      </defs>
+      <g id="badge">
+        <circle id="disc" cx="960" cy="540" r="356.4" fill="url(#blue)"/>
+        <g id="fills" fill="#fff"></g>
+        <g id="strokes" fill="none" stroke="#fff" stroke-linejoin="round" stroke-linecap="round"></g>
+        <circle id="innerRing" cx="960" cy="540" r="281" fill="none" stroke="#fff" stroke-width="2"/>
+        <g id="ringText">
+          <text class="brush" font-size="46" text-anchor="middle"></text>
+          <text class="latin" font-size="25" text-anchor="middle"></text>
+        </g>
+      </g>
+      <g id="sparks"></g>
+      <g id="copy"></g>
+      <g id="closing"></g>
+    </svg>
+  </main>
+
+  <script id="fragment" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+uniform vec2 uSize; uniform float uTime, uMix, uAngle, uRing; uniform int uA, uB;
+out vec4 frag;
+const float R = .66;
+const vec2 SUN = vec2(.23, .32);
+float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
+float noise(vec2 p){
+  vec2 i = floor(p), f = fract(p); f = f*f*f*(f*(f*6. - 15.) + 10.);
+  return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
+}
+const mat2 M = mat2(1.6, 1.2, -1.2, 1.6);
+float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 6; i++) { s += a*noise(p); p = M*p + 3.1; a *= .5; } return s; }
+float ridged(vec2 p){ float s = 0., a = .5, w = 1.; for (int i = 0; i < 7; i++) { float n = 1. - abs(2.*noise(p) - 1.); n *= n; s += a*n*w; w = clamp(n*1.6, 0., 1.); p = M*p + 7.7; a *= .5; } return s; }
+// These two curves are repeated in the script below, so the scenery and the emblem share one outline.
+float ridge(float x){ return max(.36 - .80*pow(abs(x + .08), .9), .15 - .75*pow(abs(x - .27), .9)); }
+float river(float x){ return -.12 + .055*sin(5.*x + .4); }
+// Outside the ring the scenery leaves the emblem outline and turns irregular.
+float peaks(float x){ return ridge(x) + smoothstep(.50, 1.1, abs(x))*(.62*ridged(vec2(x*1.15 + 2., 6.)) - .06); }
+float shore(vec2 p){
+  float far = smoothstep(.52, 1.05, abs(p.x));
+  return river(p.x) + far*(.34*(noise(vec2(p.x*1.25 + 7., 2.)) - .80) + .05*(fbm(p*3.) - .5));
+}
+
+vec3 eclipse(vec2 p, float t){
+  float d = length(p); vec2 u = p/max(d, 1e-4); float e = max(d - R, 0.);
+  float broad = fbm(u*1.7 + vec2(3.1, t*.05)), rays = fbm(u*9. + e*.9 - t*.03), fine = fbm(u*34. + e*1.5);
+  float reach = mix(2.2, 9., 1. - smoothstep(.3, .72, broad));
+  float corona = exp(-e*reach)*(.10 + .75*rays*rays + .35*fine*rays);
+  corona += .9*exp(-e*34.) + .35*exp(-e*13.);
+  vec3 c = vec3(.004, .007, .015) + vec3(.02,.035,.06)*fbm(p*1.3 + 4.)*.5;
+  vec2 cell = floor(p*70.), spot = fract(sin(vec2(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3))))*43758.5453);
+  c += vec3(.65, .75, .95)*step(.93, fract(spot.x*17. + spot.y*31.))*spot.y*exp(-pow(length(fract(p*70.) - .15 - .7*spot)/.055, 2.));
+  c += corona*mix(vec3(1., .86, .66), vec3(.72, .83, 1.), smoothstep(0., .5, e));
+  c *= smoothstep(R - .004, R + .003, d);
+  vec2 h = R*vec2(sin(uAngle), cos(uAngle)); float g = length(p - h);
+  float ring = exp(-abs(d - R)*90.)*exp(-g*3.2);
+  c += uRing*(vec3(1., .9, .72)*(.0016/(g*g + .0009) + ring*.9) + vec3(1., .62, .3)*.13*exp(-g*4.));
+  return c;
+}
+vec3 duskSky(vec2 p, float t){
+  vec3 c = mix(vec3(1.02, .56, .26), vec3(.42, .30, .36), smoothstep(-.1, .55, p.y));
+  c = mix(c, vec3(.13, .15, .27), smoothstep(.4, 1.1, p.y));
+  float k = fbm(vec2(p.x*1.1 + t*.025, p.y*4.6) + fbm(p*2.)*.7);
+  float s = smoothstep(.46, .78, k);
+  return mix(c, mix(vec3(1.15, .68, .36), vec3(.36, .25, .33), smoothstep(-.05, .8, p.y)), s*.75);
+}
+float relief(vec2 q){ return ridged(q*1.5 + .35*fbm(q*2.3)); }
+vec3 mountain(vec2 p, float t){
+  vec3 c = duskSky(p, t);
+  vec2 k = vec2(-.08, .36); float dx = p.x - k.x;
+  if (dx > -.02) {
+    float x = max(dx, 0.), y = p.y - k.y - .16*x - .03*(fbm(vec2(p.x*7. - t*1.6, 2.)) - .5)*x*8.;
+    float plume = exp(-y*y/(.00022 + .012*x))*exp(-x*3.6)*smoothstep(-.02, .02, dx);
+    c += vec3(1.25, .82, .5)*plume*(.25 + 1.1*fbm(vec2(p.x*8. - t*2.4, p.y*18.)));
+  }
+  for (int i = 0; i < 3; i++) {
+    float f = float(i), h = .02 - .10*f + .30*(ridged(vec2(p.x*(.85 + .2*f) + 4.7*f + 1.3, 1.7*f)) - .45) + .012*fbm(vec2(p.x*20., f));
+    float a = smoothstep(-.002, .002, h - p.y);
+    vec3 s = mix(vec3(.60, .36, .33), vec3(.17, .20, .31), .35 + .28*f);
+    s += vec3(.55, .28, .13)*.35*(1. - smoothstep(0., .10, h - p.y));
+    c = mix(c, mix(s, vec3(.86, .50, .33), .30*smoothstep(0., .35, h - p.y)), a);
+  }
+  float h = peaks(p.x) + .010*(fbm(vec2(p.x*26., 3.)) - .5);
+  float a = smoothstep(-.002, .002, h - p.y);
+  if (a > 0.) {
+    float d = max(h - p.y, 0.), low = max(.36 - p.y, 0.);
+    float spine = -.08 + low*(.95*(fbm(vec2(p.y*3.2, 1.7)) - .5) + .10) + .16*low*(fbm(p*11.) - .5);
+    float side = clamp((p.x - spine)/(.012 + .16*low), -1., 1.);
+    vec2 q = vec2(p.x*2.6, p.y*2.1) + vec2(side*d*.35, d*.5);
+    float e = .012, n = relief(q), gx = relief(q + vec2(e, 0)) - n, gy = relief(q + vec2(0, e)) - n;
+    vec3 nrm = normalize(vec3(-gx*4.4 + .40*side*(1. - smoothstep(0., .75, d)), -gy*4.4 + .25, .11));
+    float sun = max(dot(nrm, normalize(vec3(-.80, .34, .36))), 0.), sky = .5 + .5*nrm.y;
+    float snow = smoothstep(.10, .42, n + .30*sky - .55*d);
+    vec3 m = mix(vec3(.055, .06, .085), vec3(.40, .47, .62), snow)*(.20 + .42*sky);
+    m += mix(vec3(.30, .14, .07), vec3(1.25, .66, .33), snow)*pow(sun, 1.25)*(1. - .75*smoothstep(.02, .95, d));
+    m += vec3(1.1, .62, .32)*exp(-d*80.)*(1. - smoothstep(-.35, .25, p.x))*.35;
+    float fog = 1. - smoothstep(-.72, .0, p.y + .30*(fbm(vec2(p.x*1.6 - t*.05, p.y*3.4)) - .5));
+    c = mix(c, mix(m, mix(vec3(.66, .42, .36), vec3(.20, .22, .33), 1. - smoothstep(-1., -.35, p.y)), fog*.88), a);
+  }
+  return c;
+}
+float lace(vec2 p){ return pow(1. - abs(2.*fbm(p) - 1.), 6.); }
+float edge(float d, float n, float w){ return exp(-pow((d + .016*(n - .5))/w, 2.)); }
+vec3 coast(vec2 p, float t){
+  float s = p.y - shore(p) - .004*sin(t*1.3 + p.x*3.);
+  vec2 w = vec2(fbm(p*3.1 + t*.07), fbm(p*3.1 + 9. - t*.06)) - .5, q = p + .16*w;
+  float fine = fbm(q*21. + t*.05), curd = .62*fbm(q*vec2(17., 25.) + 5.*w) + .38*fbm(q*vec2(6., 9.) + 3.*w);
+  // Water: long swells running with the shore, darker with depth.
+  float swell = fbm(vec2(p.x*1.5 + 2.*w.x, s*8. - t*.16)), chop = ridged(vec2(p.x*5. + 3.*w.y, s*17. - t*.3));
+  vec3 sea = mix(vec3(.035, .34, .36), vec3(.008, .085, .125), smoothstep(.0, .62, s + .16*(swell - .5)));
+  sea *= .62 + .75*swell;
+  sea += vec3(.05, .17, .17)*pow(chop, 2.2)*(.35 + exp(-max(s, 0.)*2.));
+  float crest = exp(-pow((s - .235 - .10*w.x)/.030, 2.))*smoothstep(.42, .62, fbm(p*2.1 + 5.))
+              + .7*exp(-pow((s - .50 - .13*w.y)/.026, 2.))*smoothstep(.46, .64, fbm(p*1.7 + 1.));
+  sea = mix(sea, vec3(.84, .93, .92), clamp(crest*(.18 + 1.5*lace(q*9.) + .5*smoothstep(.45, .7, fine)), 0., .9));
+  // Sand: dry above, wet and reflective next to the wash.
+  float grain = hash(floor(p*1080.*.5)), dune = fbm(p*vec2(4., 9.) + 3.), ripple = fbm(vec2(p.x*7. + 3.*w.x, s*46.));
+  vec3 sand = mix(vec3(.47, .355, .25), vec3(.72, .575, .42), dune)*(.84 + .20*ripple)*(.93 + .12*grain);
+  vec3 wet = mix(vec3(.20, .175, .145), vec3(.30, .30, .285), fbm(vec2(p.x*3., s*20.)));
+  vec3 c = mix(wet, sand, 1. - smoothstep(-.42, -.30, s + .09*(dune - .5)));
+  vec3 thin = mix(vec3(.17, .46, .45), vec3(.09, .37, .38), curd);
+  c = mix(c, thin, .90*smoothstep(-.264, -.236, s + .010*(fine - .5)));
+  c = mix(c, sea, smoothstep(-.03, .02, s));
+  // Foam: a dense outer band and a lacy inner one follow the two waves of the emblem.
+  float inA = smoothstep(-.112, -.086, s + .014*(fine - .5))*(1. - smoothstep(-.020, .008, s + .014*(fine - .5)));
+  float inB = smoothstep(-.260, -.240, s + .012*(fine - .5))*(1. - smoothstep(-.172, -.150, s + .012*(fine - .5)));
+  float a = inA*(.30 + .80*smoothstep(.34, .66, curd + .5*(fine - .5))), b = inB*(.07 + .85*pow(lace(q*6.), .8) + .40*smoothstep(.46, .74, curd + .5*(fine - .5)));
+  float rims = .95*edge(s, fine, .010) + .65*edge(s + .110, fine, .006) + .50*edge(s + .155, fine, .005) + .90*edge(s + .255, fine, .007);
+  vec3 foam = mix(vec3(.72, .84, .84), vec3(.99, 1., .985), smoothstep(.3, .72, fine));
+  c *= 1. - .30*exp(-pow((s + .274)/.014, 2.));
+  c = mix(c, foam, clamp(a + b + rims*(.45 + .9*fine), 0., .97));
+  return c*(.88 + .20*fbm(p*1.1 + 2.));
+}
+vec3 dawn(vec2 p, float t){
+  float g = length(p - SUN);
+  vec3 c = mix(vec3(.98, .55, .33), vec3(.13, .23, .42), smoothstep(-.05, .85, p.y + .25*g));
+  c = mix(c, vec3(.035, .075, .17), smoothstep(.45, 1.35, p.y + .35*g));
+  float k = fbm(vec2(p.x*1.4 - t*.03, p.y*3.6) + .8*fbm(p*1.7 + 5.)), s = smoothstep(.44, .74, k);
+  float lit = exp(-g*1.9);
+  c = mix(c, mix(vec3(.13, .17, .29), vec3(1.25, .66, .38), lit), s*.72);
+  c += vec3(1., .55, .27)*(.42*exp(-g*3.4) + .55*exp(-g*9.)) ;
+  c += vec3(1.7, 1.42, 1.0)*(1. - smoothstep(.0685, .0725, g));
+  for (int i = 0; i < 4; i++) {
+    float f = float(i), h = i == 0 ? peaks(p.x) - .006 + .008*(fbm(vec2(p.x*24., 1.)) - .5)
+      : -.10 - .155*f + .20*(ridged(vec2(p.x*(.7 + .25*f) + 3.3*f, 9.*f)) - .4);
+    float a = smoothstep(-.002, .002, h - p.y), d = max(h - p.y, 0.);
+    vec3 far = mix(vec3(.30, .30, .42), vec3(.025, .055, .11), f/3.);
+    far += vec3(1., .5, .25)*(.20 - .04*f)*exp(-g*2.2) + vec3(1., .6, .32)*.45*exp(-d*60.)*exp(-g*2.6);
+    float mist = smoothstep(.02, .30, d + .14*(fbm(vec2(p.x*2.2 - t*.06*(f + 1.), p.y*6. + f)) - .5));
+    c = mix(c, mix(far, mix(vec3(.80, .52, .42), vec3(.24, .33, .47), .28*f + .12), mist*.82), a);
+  }
+  return c;
+}
+vec3 duskSea(vec2 p, float t){
+  float y0 = -.30; vec2 q = p.y > y0 ? p : vec2(p.x, 2.*y0 - p.y);
+  vec3 c = mix(vec3(.74, .42, .38), vec3(.16, .22, .40), smoothstep(-.32, .28, q.y));
+  c = mix(c, vec3(.025, .06, .15), smoothstep(.15, 1.05, q.y));
+  float k = fbm(vec2(q.x*1.0 + t*.02, q.y*5.) + .6*fbm(q*1.8 + 2.));
+  c = mix(c, mix(vec3(.86, .44, .36), vec3(.09, .12, .25), smoothstep(-.3, .5, q.y)), smoothstep(.46, .76, k)*.62);
+  if (p.y > y0) {
+    float h = y0 + .09*(1. - smoothstep(-1.7, -.5, p.x))*(.55 + ridged(vec2(p.x*1.4, 4.))) + .035*smoothstep(.7, 1.6, p.x)*(.4 + ridged(vec2(p.x*2., 8.)));
+    c = mix(c, vec3(.10, .12, .21), smoothstep(-.002, .002, h - p.y)*.9);
+  } else {
+    float z = 1./(y0 - p.y + .035), w = fbm(vec2(p.x*z*.42 + t*.05, z*1.5 + t*.35)), v = fbm(vec2(p.x*z*1.3 - t*.1, z*5. + t*.9));
+    c = c*vec3(.50, .56, .66) + (w - .5)*vec3(.20, .20, .24) + vec3(.62, .38, .32)*smoothstep(.60, .85, v)*.42*exp(-(y0 - p.y)*2.6);
+  }
+  return c;
+}
+vec3 navy(vec2 p, float t){
+  float g = length(p*vec2(.62, 1.) - vec2(0., .18));
+  return mix(vec3(.035, .16, .33), vec3(.006, .022, .062), smoothstep(0., 1.05, g)) + vec3(.012, .03, .05)*(fbm(p*1.4 + t*.05) - .4);
+}
+vec3 pick(int k, vec2 p, float t){
+  if (k == 0) return eclipse(p, t); if (k == 1) return mountain(p, t); if (k == 2) return coast(p, t);
+  if (k == 3) return dawn(p, t); if (k == 4) return duskSea(p, t); return navy(p, t);
+}
+void main(){
+  vec2 p = (gl_FragCoord.xy*2. - uSize)/uSize.y;
+  vec3 c = pick(uA, p, uTime);
+  if (uMix > 0.) c = mix(c, pick(uB, p, uTime), uMix);
+  c = max(c, 0.); c = clamp(c*(1. + c*.18)/(1. + c*.32), 0., 1.);
+  c *= 1. - .30*smoothstep(.75, 2.0, length(p*vec2(.82, 1.)));
+  c = mix(c, c*c*(3. - 2.*c), .28);
+  c += (hash(gl_FragCoord.xy + fract(uTime)*917.) - .5)*.020;
+  frag = vec4(clamp(c, 0., 1.), 1.);
+}
+  </script>
+
+  <script>
+    (() => {
+      // Replace these and the emblem shapes for another school.
+      const NAME = "远山大学", LATIN = "YUANSHAN UNIVERSITY", MOTTO = "登高 · 致远 · 向光";
+      const COPY = [
+        ["观象", ["仰观其大", "俯察其微"], 0.45, 2.45],
+        ["登高", ["一山未尽", "一山又起"], 3.0, 4.85],
+        ["致远", ["百川不息", "终入沧海"], 5.4, 7.25],
+        ["向光", ["长夜有尽", "晨光自来"], 7.8, 9.35],
+      ];
+      const CUTS = [2.7, 5.1, 7.5, 9.6, 11.5], CROSS = 0.55;
+      const duration = 14, C = 0.49;
+
+      const $ = (id) => document.getElementById(id);
+      const clamp = (v) => Math.min(1, Math.max(0, v));
+      const smooth = (t, a, b) => { const v = clamp((t - a) / (b - a)); return v * v * (3 - 2 * v); };
+      const inOut = (t, a, b) => { const v = clamp((t - a) / (b - a)); return v < 0.5 ? 4 * v ** 3 : 1 - (2 - 2 * v) ** 3 / 2; };
+      const node = (name, attrs, parent, text) => {
+        const el = document.createElementNS("http://www.w3.org/2000/svg", name);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+        if (text) el.textContent = text;
+        parent.append(el);
+        return el;
+      };
+
+      // Emblem geometry in the shader's coordinates: centre 0, half height 1, y up.
+      const ridge = (x) => Math.max(0.36 - 0.8 * Math.abs(x + 0.08) ** 0.9, 0.15 - 0.75 * Math.abs(x - 0.27) ** 0.9);
+      const river = (x) => -0.12 + 0.055 * Math.sin(5 * x + 0.4);
+      const at = (x, y) => (960 + 540 * x).toFixed(2) + " " + (540 - 540 * y).toFixed(2);
+      function band(top, bottom) {
+        const upper = [], lower = [];
+        for (let x = -C; x <= C + 1e-9; x += 0.002) {
+          const limit = Math.sqrt(Math.max(0, C * C - x * x));
+          const a = Math.min(top(x), limit), b = Math.max(bottom(x), -limit);
+          if (a > b) { upper.push(at(x, a)); lower.unshift(at(x, b)); }
+        }
+        return "M" + upper.concat(lower).join("L") + "Z";
+      }
+      const circle = (x, y, r) => `M${at(x, y + r)}A${540 * r} ${540 * r} 0 1 1 ${at(x - 0.0001, y + r)}Z`;
+      const shapes = [
+        { d: circle(0, 0, 0.66), from: 0.25, to: 2.5, ring: true },
+        { d: band(ridge, (x) => river(x) + 0.045), from: 2.95, to: 4.85 },
+        { d: band(river, (x) => river(x) - 0.11), from: 5.3, to: 6.7 },
+        { d: band((x) => river(x) - 0.155, (x) => river(x) - 0.255), from: 5.8, to: 7.2 },
+        { d: circle(0.23, 0.32, 0.07), from: 7.75, to: 9.1 },
+      ].map((s) => {
+        const fill = s.ring ? null : node("path", { d: s.d }, $("fills"));
+        const halo = node("path", { d: s.d, "stroke-width": 9, "stroke-opacity": 0.16 }, $("strokes"));
+        const line = node("path", { d: s.d, "stroke-width": 2.6 }, $("strokes"));
+        const spark = node("circle", { r: 30, fill: "url(#spark)" }, $("sparks"));
+        const length = line.getTotalLength();
+        for (const el of [halo, line]) el.style.strokeDasharray = length + " " + (length + 20);
+        return { ...s, fill, halo, line, spark, length };
+      });
+
+      const [ringName, ringLatin] = $("ringText").children;
+      node("textPath", { href: "#arcTop", startOffset: Math.PI * 151 + 20, "letter-spacing": 40 }, ringName, NAME);
+      node("textPath", { href: "#arcBottom", startOffset: "50%", "letter-spacing": 5 }, ringLatin, LATIN);
+
+      const letters = (text, x, y, step, cls, parent) => [...text].map((ch, i) =>
+        node("text", { x: x + (i - (text.length - 1) / 2) * step, y, "text-anchor": "middle", class: cls }, parent, ch));
+      const copy = COPY.map(([title, lines, from, to]) => ({
+        from, to,
+        title: letters(title, 330, 562, 96, "title", $("copy")),
+        lines: lines.flatMap((line, k) => letters(line, 1590, 526 + k * 54, 46, "line", $("copy"))),
+      }));
+      const closing = {
+        name: letters(NAME, 960, 742, 176, "brush", $("closing")),
+        latin: node("text", { x: 960, y: 838, "text-anchor": "middle", class: "latin", "font-size": 34, "letter-spacing": 11 }, $("closing"), LATIN),
+        motto: node("text", { x: 960, y: 906, "text-anchor": "middle", "font-size": 30, "letter-spacing": 12 }, $("closing"), MOTTO),
+      };
+      closing.name.forEach((el) => el.setAttribute("font-size", 158));
+
+      const canvas = $("scene");
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = 1920 * ratio;
+      canvas.height = 1080 * ratio;
+      const gl = canvas.getContext("webgl2", { preserveDrawingBuffer: true, antialias: false });
+      if (!gl) throw Error("需要 WebGL2");
+      const program = gl.createProgram();
+      for (const [type, source] of [
+        [gl.VERTEX_SHADER, "#version 300 es\nvoid main(){ vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1)*4. - 1.; gl_Position = vec4(p, 0., 1.); }"],
+        [gl.FRAGMENT_SHADER, $("fragment").textContent],
+      ]) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+        gl.attachShader(program, shader);
+      }
+      gl.linkProgram(program);
+      gl.useProgram(program);
+      gl.bindVertexArray(gl.createVertexArray());
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      const uniform = Object.fromEntries(["uSize", "uTime", "uMix", "uAngle", "uRing", "uA", "uB"].map((n) => [n, gl.getUniformLocation(program, n)]));
+      gl.uniform2f(uniform.uSize, canvas.width, canvas.height);
+
+      let now = 0;
+      function seek(seconds) {
+        const t = now = Math.min(duration, Math.max(0, Number.isFinite(seconds) ? seconds : 0));
+
+        // Scenery. Each cut is centred on a cross dissolve.
+        let a = 0, mix = 0;
+        CUTS.forEach((cut, i) => {
+          const v = smooth(t, cut - CROSS / 2, cut + CROSS / 2);
+          if (v >= 1) a = i + 1;
+          else if (v > 0) mix = v;
+        });
+        const draw = (s) => inOut(t, s.from, s.to);
+        gl.uniform1f(uniform.uTime, t);
+        gl.uniform1i(uniform.uA, a);
+        gl.uniform1i(uniform.uB, Math.min(5, a + 1));
+        gl.uniform1f(uniform.uMix, mix);
+        gl.uniform1f(uniform.uAngle, draw(shapes[0]) * Math.PI * 2);
+        gl.uniform1f(uniform.uRing, smooth(t, 0.05, 0.5));
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        // Lines stay on screen once drawn, so the emblem accumulates across scenes.
+        const solid = smooth(t, 9.95, 10.7), blue = smooth(t, 10.55, 11.2);
+        for (const s of shapes) {
+          const v = draw(s), end = s.length * v;
+          for (const el of [s.halo, s.line]) {
+            el.style.strokeDashoffset = s.length - end;
+            el.style.opacity = v > 0 ? 1 : 0;
+          }
+          s.halo.style.strokeOpacity = 0.16 * (1 - blue);
+          s.line.style.strokeWidth = 2.6 + (s.ring ? 3 * solid : 0);
+          if (s.fill) s.fill.style.opacity = solid;
+          const p = s.line.getPointAtLength(end);
+          s.spark.setAttribute("cx", p.x);
+          s.spark.setAttribute("cy", p.y);
+          s.spark.style.opacity = smooth(v, 0, 0.03) * (1 - smooth(v, 0.97, 1));
+        }
+        $("disc").style.opacity = blue;
+        $("innerRing").style.opacity = smooth(t, 10.2, 10.8) * 0.9;
+        $("ringText").style.opacity = smooth(t, 10.3, 11.0);
+
+        const move = inOut(t, 11.3, 12.3), scale = 1 - 0.53 * move;
+        $("badge").setAttribute("transform", `translate(960 ${540 - 185 * move}) scale(${scale}) translate(-960 -540)`);
+
+        for (const c of copy) {
+          const out = 1 - smooth(t, c.to - 0.35, c.to);
+          c.title.forEach((el, i) => { el.style.opacity = smooth(t, c.from + i * 0.16, c.from + i * 0.16 + 0.5) * out; });
+          c.lines.forEach((el, i) => { el.style.opacity = 0.92 * smooth(t, c.from + 0.35 + i * 0.07, c.from + 0.75 + i * 0.07) * out; });
+        }
+        closing.name.forEach((el, i) => {
+          const v = smooth(t, 12.0 + i * 0.13, 12.55 + i * 0.13);
+          el.style.opacity = v;
+          el.setAttribute("transform", `translate(0 ${14 * (1 - v)})`);
+        });
+        closing.latin.style.opacity = smooth(t, 12.6, 13.1);
+        closing.motto.style.opacity = 0.8 * smooth(t, 12.85, 13.35);
+        return timeline;
+      }
+      const timeline = {
+        duration: () => duration, totalDuration: () => duration, pause: () => timeline, seek,
+        time: (s) => s === undefined ? now : seek(s), totalTime: (s) => s === undefined ? now : seek(s),
+      };
+      seek(0);
+      window.__timelines = window.__timelines || {};
+      window.__timelines.crest = timeline;
+    })();
+  </script>
+</body>
+</html>

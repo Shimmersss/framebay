@@ -73,11 +73,20 @@
         <div class="head">
           <b>预览</b>
           <div class="grow"></div>
-          <small>24 FPS</small>
           <select id="ratio" aria-label="画面比例">
             <option>16:9</option>
             <option>9:16</option>
             <option>1:1</option>
+          </select>
+          <select id="resolution" aria-label="导出清晰度" title="导出清晰度">
+            <option value="720p">720p</option>
+            <option value="1080p">1080p</option>
+            <option value="4k">4K</option>
+          </select>
+          <select id="fps" aria-label="导出帧率" title="导出帧率">
+            <option value="24">24 帧</option>
+            <option value="30">30 帧</option>
+            <option value="60">60 帧</option>
           </select>
         </div>
         <div class="viewport"><canvas id="preview"></canvas></div>

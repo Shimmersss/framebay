@@ -25,8 +25,8 @@ test('signal-study is a complete, editable project without media dependencies', 
     assert.equal(s.audio, '')
   }
   const { frame, counts } = plan(project, new Map())
-  assert.equal(frame, 11 * 24)
-  assert.deepEqual(counts, [84, 84, 96])
+  assert.equal(frame, 11 * 30)
+  assert.deepEqual(counts, [105, 105, 120])
 
   project.scenes[0].title = '改写'
   assert.notEqual(listProjectTemplates().templates[0].project.scenes[0].title, '改写')

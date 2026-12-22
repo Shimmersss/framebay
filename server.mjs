@@ -11,6 +11,7 @@ import { render } from './render.mjs'
 import { validate, demo, story, str, num, check } from './web/project.js'
 import catalog from './tts/catalog.json' with { type: 'json' }
 import { listProjectTemplates } from './templates.mjs'
+import { createVoiceWorker } from './voice-worker.mjs'
 const port = 47831,
   host = '127.0.0.1:' + port,
   origin = 'http://' + host
@@ -277,13 +278,27 @@ export function voiceWorkerInput(selected, input, file, reference) {
   const { text, style = 'neutral', speed = 1, referenceText } = input
   if (selected.engine === 'piper')
     return { args: ['voice.mjs', selected.id, String(speed), file], stdin: text }
-  const args = [synthesize, '--voice', selected.id, '--style', style,
-    '--speed', String(speed), '--output', resolve(file)]
-  if (reference) args.push('--reference-audio', reference)
-  const stdin = selected.requiresReferenceText ? JSON.stringify({ text, referenceText }) : text
-  return { args, stdin }
+  const job = { text, style, speed, output: resolve(file) }
+  if (reference) job.referenceAudio = reference
+  if (selected.requiresReferenceText) job.referenceText = referenceText
+  return { args: [synthesize, '--voice', selected.id, '--serve'], job }
 }
 
+function piperVoice(args, stdin) {
+  return new Promise((ok) => {
+    const proc = spawn(process.execPath, args, {
+      timeout: 90000,
+      killSignal: 'SIGKILL',
+      stdio: ['pipe', 'ignore', 'ignore'],
+    })
+    proc.on('error', () => ok('start'))
+    proc.on('close', (code) => ok(code === 0 ? 'done' : proc.killed ? 'timeout' : 'failed'))
+    proc.stdin.on('error', () => {})
+    proc.stdin.end(stdin)
+  })
+}
+
+const voiceWorker = createVoiceWorker()
 let activeVoice = false,
   queue = Promise.resolve()
 async function voice(input) {
@@ -329,24 +344,14 @@ async function synthesizeVoice(selected, input) {
     check(available, '未就绪，' + reason)
     check(styles.includes(style), '不支持此配音风格')
     const id = randomUUID(),
-      file = 'data/assets/' + id + '.wav',
-      piper = selected.engine === 'piper'
-    const { args, stdin } = voiceWorkerInput(selected, input, file, reference)
-    await new Promise((ok, fail) => {
-      const proc = spawn(piper ? process.execPath : resolve(python), args, {
-        timeout: piper ? 90000 : neuralTimeoutMs(),
-        killSignal: 'SIGKILL',
-        stdio: ['pipe', 'ignore', piper ? 'ignore' : 'inherit'],
-      })
-      proc.on('error', () => fail(Error('启动失败')))
-      proc.on('close', (code) => {
-        if (code === 0) ok()
-        else if (proc.killed) fail(Error('配音超时'))
-        else fail(Error(selected.version + ' 配音失败，请检查模型与工作站日志'))
-      })
-      proc.stdin.on('error', () => {})
-      proc.stdin.end(stdin)
-    })
+      file = 'data/assets/' + id + '.wav'
+    const { args, stdin, job } = voiceWorkerInput(selected, input, file, reference)
+    const result = job
+      ? await voiceWorker.run(selected.id, resolve(python), args, job, neuralTimeoutMs())
+      : await piperVoice(args, stdin)
+    check(result !== 'start', '启动失败')
+    check(result !== 'timeout', '配音超时')
+    check(result === 'done', selected.version + ' 配音失败，请检查模型与工作站日志')
     const { name, ...metadata } = voiceAsset(selected, style, text, referenceAssetId)
     return await register(id, file, name, metadata)
   } finally {
@@ -362,6 +367,8 @@ function enqueue(p) {
   const id = randomUUID(),
     job = { id, status: 'queued', progress: 0 }
   jobs.set(id, job)
+  // Rendering needs the memory more than an idle voice model does.
+  if (!activeVoice) voiceWorker.release()
   queue = queue.then(async () => {
     job.status = 'running'
     try {

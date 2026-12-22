@@ -28,7 +28,7 @@
 | `submit_render` | 完整工程 | POST /api/render，提交后返回任务 `id` 和 `status` |
 | `get_job` | 必填任务 `id` | GET /api/jobs/{id}，返回 `progress` 和 `status` |
 
-工程必填 `name`、`ratio`、`scenes`。画幅为 `16:9`、`9:16` 或 `1:1`，风格为 `orbit`、`dune` 或 `wave`。最多 60 个镜头，每段 0.5 至 60 秒，总计不超过 600 秒。代理检查已填写的时长之和，省略的 `duration` 由主服务处理。素材和任务 ID 允许 ASCII 字母、数字、下划线、连字符、波浪号及非首位的点。素材 ID 可以留空。不要将素材 `url` 填入 ID 字段。
+工程必填 `name`、`ratio`、`scenes`。画幅为 `16:9`、`9:16` 或 `1:1`。可选 `resolution` 为 `720p`、`1080p`（默认）或 `4k`，`fps` 为 24、30（默认）或 60。风格为 `orbit`、`dune` 或 `wave`。最多 60 个镜头，每段 0.5 至 60 秒，总计不超过 600 秒。代理检查已填写的时长之和，省略的 `duration` 由主服务处理。素材和任务 ID 允许 ASCII 字母、数字、下划线、连字符、波浪号及非首位的点。素材 ID 可以留空。不要将素材 `url` 填入 ID 字段。
 
 配音前用已初始化的客户端查询音色。
 
@@ -84,7 +84,7 @@
 
 4. 用返回的任务 ID 调用 `get_job`。当状态为 `queued` 或 `running` 时隔几秒再查。进度范围为 0 至 100。`done` 时查看相对地址 `url`，`error` 时查看 `error` 字段。
 
-成功时 `result.content[0].text` 是 JSON 文本。2025 年 6 月及 11 月协议同时返回 `result.structuredContent`。先检查 JSON-RPC 的 `error` 和工具结果的 `isError`。参数校验、HTTP 或连接错误会返回 `isError: true`。服务串行处理请求，配音套接字默认超时 960 秒（神经引擎限时加 60 秒，调整时给 MCP 和主服务设置相同的 `FRAMEBAY_TTS_TIMEOUT_SECONDS`），其他请求 120 秒，不自动重试。遇到超时请先核实是否已保存、合成或提交。
+成功时 `result.content[0].text` 是 JSON 文本。2025 年 6 月及 11 月协议同时返回 `result.structuredContent`。先检查 JSON-RPC 的 `error` 和工具结果的 `isError`。参数校验、HTTP 或连接错误会返回 `isError: true`。服务串行处理请求，配音套接字默认超时 960 秒（神经引擎限时加 60 秒，调整时给 MCP 和主服务设置相同的 `FRAMEBAY_TTS_TIMEOUT_SECONDS`），其他请求 120 秒，不自动重试。同一神经音色连续合成时复用已加载的模型，首条较慢，请按音色分组依次提交。遇到超时请先核实是否已保存、合成或提交。
 
 ## 无主服务检查
 
