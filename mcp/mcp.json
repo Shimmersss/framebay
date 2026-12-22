@@ -2,7 +2,7 @@
   "mcpServers": {
     "video-workstation": {
       "command": "python3",
-      "args": ["-I", "-B", "<项目目录>/mcp/server.py"]
+      "args": ["-I", "-B", "/项目的绝对路径/mcp/server.py"]
     }
   }
 }

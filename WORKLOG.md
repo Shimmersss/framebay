@@ -160,3 +160,12 @@
 - README 开头增加功能介绍、文档索引、代码结构和换机安装步骤，新增样片拼图 `evidence/crest.jpg`。原有 NAS 使用说明保留在后。
 - 将待提交文件复制到无 `data/` 的干净目录，Node 39/39、MCP 13/13 通过。未装依赖时 `tests/voice-api.mjs` 无法加载，因此安装步骤先 `npm run setup` 再测试。未在另一台 Mac 上实际安装。
 - 提交前用常见密钥格式扫描全部历史与工作区，未命中。`data/` 从未入库。推送至私人仓库 `framebay`，只推 `main`，本地 `dispatchdesk/*` 分支不推。
+
+## 2026-12-23 · 开源前清理
+
+- 代码与文档不再写死本机绝对路径。`tts/synthesize.py` 默认使用项目内 `data/tts`，可用 `FRAMEBAY_TTS_HOME` 覆盖。`.codex/config.toml` 改为相对路径，须从项目根目录启动。
+- 原 `evidence/voice.wav` 来源查不到，原「远方的回声」使用超文，其模型从限非商用的小雅微调。两者改用 Qwen3 自带音色 Serena（Apache-2.0）重配。视频流未变，配乐仍为代码生成的「晚风」。未试听。
+- `evidence/desktop.png` 更新为当前界面。截图时拦截写入，素材列表只保留演示素材，`data/project.json` 哈希未变。
+- 重写 `main` 历史，提交者改为 GitHub 用户名和 noreply 邮箱，历史文本中的本机路径替换为占位符，并移除上述两个旧音频文件。提交数和顺序不变，哈希全部改变。早期版本因此缺少这两个文件，个别旧测试无法运行。
+- 原仓库全部分支和被替换文件备份在 `data/backup-before-open-source/`。本地 `dispatchdesk/*` 仍是旧历史且均已合入，**不要再合并到 `main` 或推送**，否则会带回已清理的内容。
+- Node 39/39、MCP 13/13、`tts/test_synthesize.py` 4/4 通过。真实 Qwen3 按新路径合成 3 条，加载 60 秒，每条 1–2 秒。

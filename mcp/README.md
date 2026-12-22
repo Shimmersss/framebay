@@ -4,7 +4,7 @@
 
 ## 接入客户端
 
-- **合并后使用**　NAS 挂载后，将 [mcp.json](mcp.json) 中的 `video-workstation` 条目加入本机 MCP 客户端的 `mcpServers` 即可直接使用。入口已设为 `<项目目录>/mcp/server.py`。
+- **接入客户端**　将 [mcp.json](mcp.json) 中的 `video-workstation` 条目加入本机 MCP 客户端的 `mcpServers`，并把路径改为 `mcp/server.py` 的实际绝对路径。
 - **审查分支运行**　在当前工作树根目录直接执行 `python3 -I -B mcp/server.py`，无需加载交付配置。进程会等待 stdin 输入，不显示提示符。可用下方的[无主服务检查](#无主服务检查)验证。
 - **迁移部署**　将客户端配置中 `video-workstation.args` 的最后一项替换为新部署目录下 `mcp/server.py` 的绝对路径，保留 `-I` 和 `-B`。如果客户端的 PATH 找不到 `python3`，可将 `command` 改成本机解释器的绝对路径。
 

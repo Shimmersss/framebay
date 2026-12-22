@@ -29,7 +29,7 @@ else:
     from catalog import CATALOG, LABELS, index_ready, qwen_ready
 
 
-TTS_HOME = Path("<项目目录>/data/tts")
+TTS_HOME = Path(os.environ.get("FRAMEBAY_TTS_HOME") or Path(__file__).resolve().parents[1] / "data/tts")
 PACKAGES = {**dict.fromkeys(CATALOG["qwen"], "mlx-audio"), "indextts_narrator": "mlx-indextts"}
 QWEN_INSTRUCTIONS = {
     "neutral": "用自然平静、清晰稳重的日常叙事口吻正常音量讲述，语速适中平稳，在句号和破折号处短促干净停顿，不要刻意吸气、不要夸张和播音腔。",

@@ -1,6 +1,6 @@
 # 本地旁白适配器
 
-工作站使用 NAS 的 `data/tts/venv/bin/python3` 执行本目录的 `synthesize.py`。文案从 stdin 传入，编码为 UTF-8，长度为 1–300 字。`--output` 指向父目录已存在的新绝对 WAV 路径。每个进程只加载一个引擎。成功时输出单声道 PCM16 WAV，并记录引擎版本、加载与合成耗时、MLX 内存和成品的时长、字节数、RMS、原始响度及增益。速度范围为 0.75–1.5，非 1 倍速统一使用 FFmpeg `atempo` 保持音高。
+工作站使用 `data/tts/venv/bin/python3` 执行本目录的 `synthesize.py`。文案从 stdin 传入，编码为 UTF-8，长度为 1–300 字。`--output` 指向父目录已存在的新绝对 WAV 路径。每个进程只加载一个引擎。成功时输出单声道 PCM16 WAV，并记录引擎版本、加载与合成耗时、MLX 内存和成品的时长、字节数、RMS、原始响度及增益。速度范围为 0.75–1.5，非 1 倍速统一使用 FFmpeg `atempo` 保持音高。
 
 ## 常驻模式与响度
 
@@ -36,7 +36,7 @@
 
 仅 IndexTTS 在导入 MLX 前默认设置 `MLX_MAX_OPS_PER_BUFFER=10` 和 `MLX_MAX_MB_PER_BUFFER=20`，已有环境值优先。参见 MLX 0.33.0 的[变量定义](https://github.com/ml-explore/mlx/blob/v0.33.0/mlx/utils.h#L168-L176)和[Metal 提交条件](https://github.com/ml-explore/mlx/blob/v0.33.0/mlx/backend/metal/device.cpp#L560-L565)。保留 6 GiB MLX 内存指导值。仅在正常 macOS 会话中复测耗时、峰值与 GPU 超时。stderr 的 `load` 包含权重读取，`warmup` 包含预热，`reference` 为 IndexTTS 参考音频编码，`synth` 记录生成，`clip` 为单条总耗时，不含加载。服务的神经引擎子进程默认限时 900 秒，`FRAMEBAY_TTS_TIMEOUT_SECONDS` 接受 1–2147483 的十进制整数秒。
 
-对照 NAS 的 `data/tts/venv/lib/python3.12/site-packages/`，升级依赖时复核以下入口。
+对照 `data/tts/venv/lib/python3.12/site-packages/`，升级依赖时复核以下入口。
 
 - `mlx/include/mlx/utils.h:182–190` 读取两个缓冲区环境变量，`mlx/include/mlx/version.h:7–9` 标明版本。
 - `mlx/core/__init__.pyi:3415–3435,4657` 和 `mlx/nn/layers/base.py:175–177` 定义文件流加载、求值和按路径加载模块权重。
@@ -45,16 +45,15 @@
 - `mlx_indextts/generate_v2.py:214–238,261–397,513–519,582–646,699–714,780–785,801–825` 对应 vq2emb、情绪矩阵、辅助模型、三个 MLX 模块、参考音频缓存和情绪混合。适配器覆盖该版本的私有初始化方法。
 - `torch/serialization.py:1317–1331`、`safetensors/torch.py:363–387` 和 `transformers/modeling_utils.py:3967,4609–4612` 对应内存流、bytes 和关闭 mmap 的加载路径。
 
-## NAS 上的环境与权重
+## 环境与权重
 
-已有环境直接复用。以下是缺失时的部署参考，仅在具备 NAS 写权限、联网下载和 Metal 的正常 macOS 会话中准备。使用既有 ARM64 Python 3.12、`uv` 和 FFmpeg。两套 Qwen3 1.7B 和 IndexTTS 主权重合计约 9 GB，另需辅助权重、venv 与缓存空间。开工前用 `df -h <NAS>` 核对余量，保留整个 `data/tts/` 和本轮试听目录。
+已有环境直接复用。以下是缺失时的部署参考，仅在具备写权限、联网下载和 Metal 的正常 macOS 会话中准备。使用既有 ARM64 Python 3.12、`uv` 和 FFmpeg。两套 Qwen3 1.7B 和 IndexTTS 主权重合计约 9 GB，另需辅助权重、venv 与缓存空间。开工前用 `df -h .` 核对余量，保留整个 `data/tts/` 和本轮试听目录。
 
 ```sh
 set -e
-NAS='<项目目录>'
-TTS="$NAS/data/tts"
-SAMPLES="$NAS/data/tts-audition-$(date +%Y%m%d-%H%M%S)"
-df -h <NAS>
+TTS="$PWD/data/tts"
+SAMPLES="$PWD/data/tts-audition-$(date +%Y%m%d-%H%M%S)"
+df -h .
 mkdir -p "$TTS" "$TTS/cache/tmp" "$TTS/models" "$SAMPLES"
 export UV_CACHE_DIR="$TTS/cache/uv"
 export TMPDIR="$TTS/cache/tmp"
@@ -89,10 +88,10 @@ IndexTTS 未指定参考素材时，默认参考音频为 `data/tts/indextts_ref
 
 ## 顺序验收
 
-以执行命令的仓库根目录为起点。CLI 直接检查 NAS 资源，无需就绪标记，可先验收再发布。使用新目录保留日志。两个引擎逐一运行并分别保留日志。每轮使用同一句文案。
+以执行命令的仓库根目录为起点。CLI 默认使用项目内的 `data/tts/`，可用 `FRAMEBAY_TTS_HOME` 指定其他绝对路径，无需就绪标记，可先验收再发布。使用新目录保留日志。两个引擎逐一运行并分别保留日志。每轮使用同一句文案。
 
 ```sh
-TTS='<项目目录>/data/tts'
+TTS="${FRAMEBAY_TTS_HOME:-$PWD/data/tts}"
 mkdir -p "$PWD/data"
 SAMPLES="$(mktemp -d "$PWD/data/tts-audition-XXXXXXXX")" || exit 1
 TEXT='雨停了。先听一听，屋檐还在滴水。别急——等那盏灯亮起来，我们就出发。'

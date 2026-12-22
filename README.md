@@ -2,7 +2,7 @@
 
 在自己的 Mac 上，用文案生成分镜，搭配动态场景或自有素材，合成中文旁白并导出 MP4。素材、文案和配音都在本机处理，不上传。
 
-![工作站界面，早期版本截图](evidence/desktop.png)
+![工作站界面](evidence/desktop.png)
 
 - **文案成片**：粘贴文案，自动拆成镜头，也可同步生成旁白
 - **时间线剪辑**：标题、字幕、画面效果、视频原声、旁白和循环配乐
@@ -45,18 +45,13 @@ npm test
 bash 启动工作站.command
 ```
 
-启动后打开 [http://127.0.0.1:47831](http://127.0.0.1:47831/)。下面几处写有原机器的绝对路径，换机器时需要修改。
+启动后打开 [http://127.0.0.1:47831](http://127.0.0.1:47831/)。神经配音可选，需要 Apple 芯片，模型体积较大，部署见[适配器说明](tts/README.md)。接入 MCP 客户端时，将 [mcp/mcp.json](mcp/mcp.json) 中的路径改为实际位置。
 
-- [.codex/config.toml](.codex/config.toml) 和 [mcp/mcp.json](mcp/mcp.json) 中 `mcp/server.py` 的位置
-- [tts/synthesize.py](tts/synthesize.py) 中的 `TTS_HOME`，仅神经配音需要。模型体积较大，且需要 Apple 芯片，部署见[适配器说明](tts/README.md)
-
-以下各节是原机器的日常使用说明，路径以 NAS 为准。
-
-## 在 NAS 主目录使用
+## 日常使用
 
 浏览器和 AI 工具共用一个当前工程。**编辑会自动保存**，只想检查时请用下方的只读命令。
 
-NAS 挂载点为 `<项目目录>`。代码和数据在 NAS，Node、Chrome、FFmpeg 与语音推理在这台 Mac 上运行。服务只绑定 `127.0.0.1:47831`，请使用上面的地址。工作树里的脚本和 MCP 也会访问这个固定端口，**切换目录无法隔离正在运行的工程**。
+代码和 `data/` 可以放在 NAS 上，Node、Chrome、FFmpeg 与语音推理在本机运行。服务只绑定 `127.0.0.1:47831`，请使用上面的地址。工作树里的脚本和 MCP 也会访问这个固定端口，**切换目录无法隔离正在运行的工程**。
 
 ### 只读检查
 
@@ -77,7 +72,7 @@ done
 已有服务直接打开网页即可。需要启动时，在 Finder 双击 [启动工作站.command](启动工作站.command)。若双击无法启动或文件缺少执行权限，可在终端用 Bash 直接读取脚本。服务由当前 macOS 登录会话的 launchd 独立托管，启动完成后可关闭终端。不会设置开机自启，重新登录后需要再双击启动。
 
 ```sh
-cd "<项目目录>" && bash '启动工作站.command'
+bash 启动工作站.command
 ```
 
 脚本先检查模板和当前工程接口，已就绪时复用现有服务。端口被占用且接口不可用时会报错，不会强停进程。首次启动检查 HyperFrames 与超文模型，缺少时调用 [setup.sh](setup.sh)。若只启动服务，不打开网页，可执行 `bash 启动工作站.command --service-only`。仅用于正常 macOS 用户会话，调度台沙盒内禁止启动。
@@ -90,7 +85,7 @@ cd "<项目目录>" && bash '启动工作站.command'
 | --- | --- |
 | Mac 系统 | Node.js ≥ 22.19.0、npm、可用的 `ffmpeg`（libx264、AAC）与 `ffprobe`、Google Chrome。默认浏览器路径为 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`，可用 `CHROME_PATH` 指定。MCP 用 Python 3 标准库。 |
 | `~/Library/Application Support/FrameBay` | 本机运行目录，可用 `FRAME_RUNTIME` 指定。按 [package.json](package.json) 加载 HyperFrames 0.10.58、puppeteer-core 25.10.0、sherpa-onnx-node 2.0.4、Lucide 0.468.0。 |
-| NAS 项目下的 `data/models/` | 两套 Piper 中文模型，目录名为 `vits-piper-zh_CN-<音色>-medium-int8`，含 ONNX、词典、规则及 `MODEL_CARD`。 |
+| 项目下的 `data/models/` | 两套 Piper 中文模型，目录名为 `vits-piper-zh_CN-<音色>-medium-int8`，含 ONNX、词典、规则及 `MODEL_CARD`。 |
 | 同一项目下的 `data/` | `project.json` 保存当前工程，缺省显示内置示例。`assets/` 存放导入文件、配音 WAV 和素材元数据，`exports/` 存放按任务 ID 命名的 MP4。整个目录不提交。 |
 
 优先复用现有环境。确需补齐时，在主目录执行 `npm run setup` 会在本机运行目录执行 npm 安装，回写根目录锁文件，并从 [sherpa-onnx 模型发布页](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) 下载缺少就绪标记的模型。系统程序需预先具备。预计超过 1 GB 时先查空间并规划清理，清理须经明确确认。
@@ -112,10 +107,10 @@ cd "<项目目录>" && bash '启动工作站.command'
 
 神经引擎加载后常驻，同一音色连续配音直接复用。空闲 180 秒（`FRAMEBAY_TTS_IDLE_SECONDS`，0–99999 的整数）、切换到另一神经音色、合成失败或提交渲染时释放。实测首条约 1–5 分钟，后续每条几秒到半分钟，随文案长度变化。Qwen3 与 IndexTTS 的新配音统一到约 −19 LUFS，接近超文，峰值限制在 −1.5 dBFS。Piper 和已有素材不变。
 
-可在工作树根目录用现有 NAS 模型做离线回归。以下命令通过生产 HTTP 处理器生成两条真实配音，WAV 和元数据保留在本工作树的 `data/verify-voice-*/data/assets/`，不监听端口，不写当前工程。
+可在项目根目录用已下载的 Piper 模型做离线回归。以下命令通过生产 HTTP 处理器生成两条真实配音，WAV 和元数据保留在本工作树的 `data/verify-voice-*/data/assets/`，不监听端口，不写当前工程。
 
 ```sh
-FRAMEBAY_VERIFY_PIPER="<项目目录>/data/models" node --test tests/voice-api.mjs
+FRAMEBAY_VERIFY_PIPER="$PWD/data/models" node --test tests/voice-api.mjs
 ```
 
 ## 无素材动效模板
@@ -142,7 +137,7 @@ FRAMEBAY_VERIFY_PIPER="<项目目录>/data/models" node --test tests/voice-api.m
 
 ## 用 AI 工具操作
 
-项目级 [.codex/config.toml](.codex/config.toml) 注册 `video-workstation`，通过 stdio 运行 `python3 -I -B <项目目录>/mcp/server.py`。它指向 NAS 主目录。其他客户端可参考 [mcp.json](mcp/mcp.json)。仅使用可信本地客户端，工程和文案会返回给调用方。不要外传素材、脚本或凭证。
+项目级 [.codex/config.toml](.codex/config.toml) 注册 `video-workstation`，通过 stdio 运行 `python3 -I -B mcp/server.py`，需从项目根目录启动 Codex。其他客户端可参考 [mcp.json](mcp/mcp.json)，将其中的路径改为实际位置。仅使用可信本地客户端，工程和文案会返回给调用方。不要外传素材、脚本或凭证。
 
 初始化、`tools/list` 无需 HTTP 服务，可按 [MCP 说明](mcp/README.md) 在工作树根目录用 `python3 -I -B mcp/server.py` 收发逐行 JSON-RPC。下表的业务调用需要主服务，参数直接放在 `params.arguments` 中。
 
@@ -183,10 +178,10 @@ bash hyperframes.sh examples/signal data/signal-demo.mp4
 | 证据 | 可核对内容 |
 | --- | --- |
 | [MCP 实测记录](evidence/mcp-live.txt) | 7 个工具名、任务完成进度 100%、8 秒 1280 × 720 H.264 共 192 帧及 AAC。记录未逐条列出调用参数。 |
-| [远方的回声](evidence/远方的回声.mp4) · [镜头拼图](evidence/scenes.jpg) | 12 秒、1280 × 720、24 fps、288 帧，含 AAC 音轨 |
+| [远方的回声](evidence/远方的回声.mp4) · [镜头拼图](evidence/scenes.jpg) | 12 秒、1280 × 720、24 fps、288 帧，含 AAC 音轨。旁白由 Qwen3 自带音色 Serena 合成 |
 | [信号之间](evidence/信号之间.mp4) · [片头画面](evidence/signal.jpg) | 5 秒、1280 × 720、24 fps、120 帧，无音轨 |
 | [徽标揭示画面](evidence/crest.jpg) | 6 个时间点的拼图。原片 14 秒、1080p60，在本机 `data/crest-sample.mp4`，不入库 |
-| [工作站界面](evidence/ui.jpg) · [旁白](evidence/voice.wav) · [配乐](evidence/晚风.wav) | 交接验收包括前端批量配音导出、文案成片与撤销。截图和样片用于查看结果，操作复测按上文执行。 |
+| [工作站界面](evidence/ui.jpg) · [旁白](evidence/voice.wav) · [配乐](evidence/晚风.wav) | 旁白同为 Serena，配乐由[代码](examples/music.mjs)生成。交接验收包括前端批量配音导出、文案成片与撤销。截图和样片用于查看结果，操作复测按上文执行。 |
 
 只读核对仓库成片，无需启动服务。
 
