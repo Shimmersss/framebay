@@ -13,7 +13,7 @@ const soundtrack = new PreviewAudio()
 import { paint } from './paint.js'
 import { readTemplates } from './templates.js'
 import { downloadableExport } from './export.js'
-import { readVoiceCatalog, readVoiceWaveformAudio, voicePickerView, voiceProgress, voiceRequest, voiceStatus, voiceStyle } from './voices.js'
+import { readVoiceCatalog, readVoiceWaveformAudio, voiceGroups, voicePickerView, voiceProgress, voiceRequest, voiceStatus, voiceStyle } from './voices.js'
 const $ = (id) => document.getElementById(id),
   icon = (n) => '<i data-lucide="' + n + '"></i>',
   icons = () => lucide.createIcons()
@@ -136,7 +136,12 @@ function history(a, b) {
   save()
   redraw()
 }
+function pauseSamples() {
+  document.querySelectorAll('.voice-sample audio').forEach((audio) => audio.pause())
+}
+modal.addEventListener('close', pauseSamples)
 function dialog(title, html) {
+  pauseSamples()
   stop()
   modal.innerHTML =
     '<div class="head"><b id="modalTitle">' +
@@ -242,6 +247,7 @@ function select(j) {
   jump(offset(j))
 }
 async function toggle() {
+  pauseSamples()
   if (playing) return stop()
   if (t >= total()) jump(0)
   playing = true
@@ -451,10 +457,14 @@ function mountVoicePicker(id, settings, updateActions) {
   const root = $(id)
   root.innerHTML = `
     <div class="voice-heading">
-      <label for="${id}Voice">引擎与音色</label>
+      <label for="${id}Category">音色分类</label>
       <button type="button" id="${id}Refresh" class="soft">刷新音色状态</button>
     </div>
+    <select id="${id}Category"></select>
+    <label for="${id}Voice">选择音色</label>
+    <input id="${id}Search" type="search" aria-label="筛选角色" placeholder="输入角色名筛选" hidden>
     <select id="${id}Voice" aria-describedby="${id}Status"></select>
+    <div id="${id}Sample" class="voice-sample hint" hidden></div>
     <details id="${id}Unavailable" class="hint" hidden>
       <summary>查看未就绪原因</summary><ul></ul>
     </details>
@@ -481,7 +491,10 @@ function mountVoicePicker(id, settings, updateActions) {
     <p id="${id}Status" class="hint" role="status"></p>
     <p id="${id}License" class="hint" hidden></p>
   `
-  const choice = $(id + 'Voice'),
+  const category = $(id + 'Category'),
+    search = $(id + 'Search'),
+    sample = $(id + 'Sample'),
+    choice = $(id + 'Voice'),
     stylePicker = $(id + 'Style'),
     speedInput = $(id + 'Speed'),
     status = $(id + 'Status'),
@@ -513,12 +526,35 @@ function mountVoicePicker(id, settings, updateActions) {
   }
   const update = () => {
     const { state, voices } = voiceCatalog
-    const view = voicePickerView(voices, settings, assets)
+    const groups = voiceGroups(voices)
+    const current = voices.find((v) => v.id === settings.voice)
+    const group = current?.category || (groups.has(settings.category) ? settings.category : '常用配音')
+    category.replaceChildren(...Array.from(groups, ([name, list]) =>
+      new Option(name + ' · ' + list.length, name, false, group === name)))
+    category.disabled = !groups.size
+    const members = groups.get(group) || []
+    search.hidden = members.length < 10
+    if (search.hidden) search.value = ''
+    const filtered = members.filter((v) => v.label.includes(search.value.trim()))
+    const view = voicePickerView(filtered, settings, assets)
     const { voice } = view
-    const prompt = new Option('请选择引擎与音色', '', false, !voice)
+    const prompt = new Option(search.value && !filtered.length ? '没有匹配的角色' : '请选择音色', '', false, !voice)
     prompt.disabled = true
     choice.replaceChildren(prompt, ...view.choices.map((v) => option(v, settings.voice)))
-    choice.disabled = !voices.length
+    choice.disabled = !filtered.length
+    sample.querySelector('audio')?.pause()
+    sample.hidden = !view.sample
+    sample.innerHTML = view.sample ? esc(view.sample.name) + playbackControl(view.sample) : ''
+    const player = sample.querySelector('audio')
+    if (player) {
+      player.onplay = () => {
+        stop()
+        document.querySelectorAll('.voice-picker audio').forEach((a) => {
+          if (a !== player) a.pause()
+        })
+      }
+      player.onerror = () => { sample.textContent = '试听样本无法播放，请刷新音色状态。' }
+    }
     const disabled = view.choices.filter((item) => item.disabled)
     unavailable.hidden = !disabled.length
     unavailable.querySelector('ul').replaceChildren(...disabled.map((item) => {
@@ -552,12 +588,24 @@ function mountVoicePicker(id, settings, updateActions) {
     refresh.textContent = state === 'error' ? '重试读取音色' : '刷新音色状态'
     updateStatus()
   }
-  choice.onchange = () => {
-    settings.voice = choice.value
+  const choose = (value) => {
+    settings.category = category.value
+    settings.voice = value
     settings.style = ''
     settings.referenceAssetId = settings.referenceText = ''
     update()
   }
+  choice.onchange = () => choose(choice.value)
+  const selectMatch = () => {
+    const list = voiceGroups(voiceCatalog.voices).get(category.value) || []
+    const matches = list.filter((v) => v.label.includes(search.value.trim()))
+    choose((matches.find((v) => v.available) || matches[0])?.id || '')
+  }
+  category.onchange = () => {
+    search.value = ''
+    selectMatch()
+  }
+  search.oninput = selectMatch
   reference.onchange = () => {
     settings.referenceAssetId = reference.value
     settings.referenceText = ''
@@ -578,6 +626,7 @@ function mountVoicePicker(id, settings, updateActions) {
   else update()
 }
 function inspector() {
+  pauseSamples()
   const s = current(),
     a = assets.get(s.asset),
     area = $('inspect')
@@ -1122,10 +1171,12 @@ $('story').onclick = () => {
   }
   mountVoicePicker('storyVoicePicker', settings, updateGenerate)
   dub.onchange = () => {
+    pauseSamples()
     picker.hidden = !dub.value
     updateGenerate()
   }
   generate.onclick = async () => {
+    pauseSamples()
     const selected = { ...settings }
     const request = dub.value ? voiceRequest(voiceCatalog.voices, selected, assets) : null
     if (pending || (dub.value && !request)) return

@@ -65,6 +65,17 @@ class Jobs(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.job("qwen3_clone", **changes)
 
+    def test_fixed_voices_cannot_supply_paths_or_override_the_speaker(self):
+        self.assertEqual(self.job("genshin", preset="genshin_00")["speakerId"], 0)
+        self.assertEqual(self.job("genshin", preset="genshin_52")["speakerId"], 52)
+        for patch in ({"preset": "genshin_53"}, {"preset": "../genshin_00"}, {"preset": "original_01"},
+                      {"preset": "genshin_00", "style": "warm"}, {"preset": "genshin_00", "speakerId": 1},
+                      {"preset": "genshin_00", "referenceAudio": "/tmp/other.wav"}):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                self.job("genshin", **patch)
+        with self.assertRaises(ValueError):
+            self.job("qwen3_clone", preset="original_01", referenceText="不应覆盖")
+
     def test_serve_replies_nothing_for_a_rejected_job(self):
         done = subprocess.run([sys.executable, "-B", ROOT / "tts/synthesize.py", "--voice", "qwen3_narrator", "--serve"],
                               input=json.dumps({"text": "", "style": "neutral", "speed": 1, "output": "/tmp/a.wav"}) + "\n",

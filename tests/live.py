@@ -46,7 +46,8 @@ assets = call("list_assets")["assets"]
 current = call("get_project")
 assert current["name"] == "远方的回声" and current["music"]
 voices = {v["id"]: v for v in call("list_voices")["voices"]}
-assert voices.keys() == {"chaowen", "xiao_ya", "qwen3_narrator", "qwen3_clone", "indextts_narrator"}
+presets = json.loads(Path("tts/presets.json").read_text())
+assert voices.keys() == set(presets) | {"chaowen", "xiao_ya", "qwen3_narrator", "qwen3_clone", "indextts_narrator"}
 assert voices["chaowen"]["available"] and "neutral" in voices["chaowen"]["styles"]
 assert voices["qwen3_clone"]["requiresReferenceText"] and voices["qwen3_clone"]["requiresReference"]
 assert voices["indextts_narrator"]["supportsReference"]

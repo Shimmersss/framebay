@@ -9,6 +9,7 @@ import { extname, join, resolve } from 'node:path'
 import { runtime } from './runtime.mjs'
 import { render } from './render.mjs'
 import { validate, demo, story, str, num, check } from './web/project.js'
+import presets from './tts/presets.json' with { type: 'json' }
 import catalog from './tts/catalog.json' with { type: 'json' }
 import { listProjectTemplates } from './templates.mjs'
 import { createVoiceWorker } from './voice-worker.mjs'
@@ -129,8 +130,14 @@ const voices = [
     license: 'Apache-2.0', supportsReference: true, requiresReference: true, requiresReferenceText: true },
   { id: 'indextts_narrator', label: '情绪旁白', engine: 'indextts', version: '2.0 Standard GPT 8-bit',
     license: '受 bilibili 模型许可约束，商用需复核。', supportsReference: true },
+  ...Object.entries(presets).map(([id, preset]) => ({
+    id, label: preset.label, tag: preset.tag, engine: preset.engine,
+    category: preset.engine === 'genshin' ? '原神角色' : '原创二次元',
+    version: preset.engine === 'genshin' ? 'VITS · G_809000' : 'Qwen3 Base · 1.7B 8-bit',
+    license: preset.engine === 'genshin' ? '角色声音商用授权未确认，商用前请复核。' : 'Apache-2.0',
+  })),
 ].map((voice) => ({
-  supportsReference: false, requiresReference: false, requiresReferenceText: false, ...voice,
+  category: '常用配音', supportsReference: false, requiresReference: false, requiresReferenceText: false, ...voice,
 }))
 const python = 'data/tts/venv/bin/python3'
 const synthesize = 'tts/synthesize.py'
@@ -225,8 +232,50 @@ async function voiceDetails(voice) {
   return { ...voice, available, reason, styles, styleLabels }
 }
 
+// Only allow catalog IDs. Never serve arbitrary files from the local voice packs.
+async function presetFile(id, ext) {
+  if (!Object.hasOwn(presets, id)) return null
+  const file = join('data/tts/presets', id + ext)
+  try {
+    const stat = await fs.promises.lstat(file)
+    if (stat.isFile() && stat.size && await fs.promises.realpath(file) === resolve(file)) return file
+  } catch { /* Optional local pack. */ }
+  return null
+}
+
+async function genshinReason() {
+  try {
+    await requireFile(python, fs.constants.X_OK)
+    await requireWeights('tts', ['genshin.py', 'synthesize.py'])
+    await requireWeights('data/GenshinVoice', [
+      'G_809000.pth', 'configs/genshin.json', 'models.py', 'commons.py', 'text/cleaners.py',
+      'local-packages/cn2an/__init__.py', 'local-packages/pypinyin/__init__.py',
+    ])
+    return ''
+  } catch {
+    return '缺少 GenshinVoice 模型、代码或本地依赖'
+  }
+}
+
+const baseVoice = voices.find((v) => v.id === 'qwen3_clone')
+async function presetDetails(voice, engineReason) {
+  const { id, engine } = voice
+  const sample = await presetFile(id, '.wav')
+  let reason = await engineReason
+  if (engine === 'qwen3' && (!sample || !await presetFile(id, '.txt')))
+    reason = '缺少原创音色样本或转写'
+  return { ...voice, reason, available: !reason, styles: ['neutral'],
+    styleLabels: { neutral: catalog.styleLabels.neutral },
+    sampleUrl: sample ? '/api/voice-samples/' + id : null }
+}
+
 async function listVoices() {
-  return { voices: await Promise.all(voices.map(voiceDetails)) }
+  const base = voiceDetails(baseVoice)
+  const reasons = { qwen3: base.then((v) => v.reason), genshin: genshinReason() }
+  return { voices: await Promise.all(voices.map((v) => {
+    if (Object.hasOwn(presets, v.id)) return presetDetails(v, reasons[v.engine])
+    return v === baseVoice ? base : voiceDetails(v)
+  })) }
 }
 
 export function neuralTimeoutMs(seconds = process.env.FRAMEBAY_TTS_TIMEOUT_SECONDS) {
@@ -236,7 +285,8 @@ export function neuralTimeoutMs(seconds = process.env.FRAMEBAY_TTS_TIMEOUT_SECON
 
 export function voiceAsset(selected, style, text, referenceAssetId) {
   const { engine, id: voiceId, label } = selected
-  const prefix = engine === 'piper' ? label + ' · Piper'
+  const prefix = Object.hasOwn(presets, voiceId) ? selected.category + ' · ' + label
+    : engine === 'piper' ? label + ' · Piper'
     : engine === 'indextts' ? 'IndexTTS' : voiceId === 'qwen3_clone' ? 'Qwen3 · 克隆' : 'Qwen3'
   const name = [prefix, catalog.styleLabels[style], [...text.trim()].slice(0, 16).join('')].join(' · ')
   return { name, engine, voiceId, style, ...(referenceAssetId ? { referenceAssetId } : {}) }
@@ -279,6 +329,11 @@ export function voiceWorkerInput(selected, input, file, reference) {
   if (selected.engine === 'piper')
     return { args: ['voice.mjs', selected.id, String(speed), file], stdin: text }
   const job = { text, style, speed, output: resolve(file) }
+  if (Object.hasOwn(presets, selected.id)) {
+    job.preset = selected.id
+    const worker = selected.engine === 'genshin' ? 'genshin' : 'qwen3_clone'
+    return { args: [synthesize, '--voice', worker, '--serve'], job, worker }
+  }
   if (reference) job.referenceAudio = reference
   if (selected.requiresReferenceText) job.referenceText = referenceText
   return { args: [synthesize, '--voice', selected.id, '--serve'], job }
@@ -313,7 +368,7 @@ async function voice(input) {
   )
   const selected = voices.find((v) => v.id === (input.voice === undefined ? 'chaowen' : input.voice))
   check(selected, '需要有效的音色')
-  const engine = { piper: 'Piper', qwen3: 'Qwen3', indextts: 'IndexTTS' }[selected.engine]
+  const engine = { piper: 'Piper', qwen3: 'Qwen3', indextts: 'IndexTTS', genshin: 'GenshinVoice' }[selected.engine]
   try {
     return await synthesizeVoice(selected, input)
   } catch (error) {
@@ -327,7 +382,7 @@ async function synthesizeVoice(selected, input) {
   check(str(text, 300).trim(), '需要有效的文案')
   num(speed, 0.75, 1.5)
   check(typeof style === 'string' && Object.hasOwn(catalog.styleLabels, style), '无效的配音风格')
-  if (selected.engine === 'piper' || selected.requiresReferenceText)
+  if (selected.engine === 'piper' || selected.requiresReferenceText || Object.hasOwn(presets, selected.id))
     check(style === 'neutral', '不支持此配音风格，仅支持自然')
   const { referenceAssetId, referenceText } = input
   check(selected.supportsReference || referenceAssetId === undefined, '该音色不支持参考音频')
@@ -340,14 +395,16 @@ async function synthesizeVoice(selected, input) {
   activeVoice = true
   try {
     const reference = referenceAssetId === undefined ? null : await referenceFile(referenceAssetId)
-    const { styles, available, reason } = await voiceDetails(selected)
+    const { styles, available, reason } = Object.hasOwn(presets, selected.id)
+      ? await presetDetails(selected, selected.engine === 'genshin' ? genshinReason() : voiceDetails(baseVoice).then((v) => v.reason))
+      : await voiceDetails(selected)
     check(available, '未就绪，' + reason)
     check(styles.includes(style), '不支持此配音风格')
     const id = randomUUID(),
       file = 'data/assets/' + id + '.wav'
-    const { args, stdin, job } = voiceWorkerInput(selected, input, file, reference)
+    const { args, stdin, job, worker = selected.id } = voiceWorkerInput(selected, input, file, reference)
     const result = job
-      ? await voiceWorker.run(selected.id, resolve(python), args, job, neuralTimeoutMs())
+      ? await voiceWorker.run(worker, resolve(python), args, job, neuralTimeoutMs())
       : await piperVoice(args, stdin)
     check(result !== 'start', '启动失败')
     check(result !== 'timeout', '配音超时')
@@ -368,7 +425,7 @@ function enqueue(p) {
     job = { id, status: 'queued', progress: 0 }
   jobs.set(id, job)
   // Rendering needs the memory more than an idle voice model does.
-  if (!activeVoice) voiceWorker.release()
+  if (!activeVoice) voiceWorker.release(true)
   queue = queue.then(async () => {
     job.status = 'running'
     try {
@@ -463,6 +520,11 @@ export const server = http.createServer(async (req, res) => {
       return json(await register(id, file, name))
     }
     if (['GET', 'HEAD'].includes(req.method)) {
+      if (path.startsWith('/api/voice-samples/')) {
+        const file = await presetFile(path.slice('/api/voice-samples/'.length), '.wav')
+        if (!file) return json({ error: '没有该音色的试听样本' }, 404)
+        return serve(req, res, file)
+      }
       if (path === '/lucide.js')
         return serve(
           req,

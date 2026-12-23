@@ -4,7 +4,8 @@
 - GET /api/templates 无参，返回 `{templates:[{id:string,name:string,description:string,project:Project}]}`。网页和 AI 共用此只读入口，不读取或写入当前工程与素材库。每项的 `project` 是下述完整工程。加载前须提示用户将替换当前工程并自动保存，确认后再应用。
 - POST /api/story body {text:string,style?:"orbit"|"dune"|"wave",ratio?:"16:9"|"9:16"|"1:1"} 按换行或句子拆分分镜，返回工程，不自动保存。无需模型。AI 也可以直接创作工程 JSON。
 - GET /api/assets 返回 {assets:Asset[]}。POST /api/assets?name=文件名 发送原始字节，返回 Asset。Asset 为 {id:string,name:string,kind:"video"|"image"|"audio",duration:number,url:string}。
-- GET /api/voices 无参，只读返回 `{voices:[{id,label,engine,version,license,available,reason,styles,styleLabels,supportsReference,requiresReference,requiresReferenceText}]}`。只检查本地入口、配置、文件及验收标记，不加载权重。`available:false` 表示未就绪，查看 `reason`。已就绪条目的 `reason` 为空。三个布尔字段分别表示允许参考音频、必填参考音频、必填参考转写。风格选自该音色实时 `styles`，中文名来自 `styleLabels`。未就绪条目保留默认 `neutral`，不可合成。
+- GET /api/voices 无参，只读返回 `{voices:[{id,label,category,tag?,sampleUrl?,engine,version,license,available,reason,styles,styleLabels,supportsReference,requiresReference,requiresReferenceText}]}`。只检查本地入口、配置、文件及验收标记，不加载权重。`available:false` 表示未就绪，查看 `reason`。已就绪条目的 `reason` 为空。三个布尔字段分别表示允许参考音频、必填参考音频、必填参考转写。风格选自该音色实时 `styles`，中文名来自 `styleLabels`。未就绪条目保留默认 `neutral`，不可合成。
+- GET 或 HEAD /api/voice-samples/:id 只读访问已登记预设的本地 WAV，支持 Range。以目录返回的相对路径 `sampleUrl` 为准，样音缺失时为 null。试听与生成就绪状态独立。
 - POST /api/voice 仅接受 `{text:string,voice?:string,style?:"neutral"|"warm"|"tense",speed?:number,referenceAssetId?:string,referenceText?:string}`。文案非空白，最多 300 字。默认超文、`neutral`、1 倍速，范围 0.75–1.5。每次重新检查参数及就绪状态。错误返回 HTTP 400 和中文原因，不自动切换音色、模型或风格。
 - POST /api/render body 为完整工程，可选 `resolution`（`720p`、`1080p`、`4k`，按短边计，默认 `1080p`）和 `fps`（24、30、60，默认 30），立即返回 {id:string,status:"queued"|"running"}。GET /api/jobs/:id 返回 {id,status:"queued"|"running"|"done"|"error",progress:0到100,url?:string,error?:string}。成功后 GET url 下载 MP4。
 
@@ -12,6 +13,8 @@
 
 | voice | 引擎和版本 | 就绪后支持的风格 | 参考音频 / 转写 |
 | --- | --- | --- | --- |
+| `original_01`–`original_07` | 原创二次元，Qwen3 Base 固定参考 | 自然 | 均不接受 |
+| `genshin_00`–`genshin_52` | 原神角色，GenshinVoice VITS | 自然 | 均不接受 |
 | `chaowen`、`xiao_ya` | Piper medium INT8 | 自然 | 均不接受 |
 | `qwen3_narrator` | Qwen3 1.7B CustomVoice 8-bit，Serena 中文 | 自然、温暖、有张力 | 均不接受 |
 | `qwen3_clone` | Qwen3 1.7B Base 8-bit，中文 | 自然 | 两项必填 |

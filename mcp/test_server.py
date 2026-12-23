@@ -90,7 +90,8 @@ class StdioTests(unittest.TestCase):
         self.assertEqual(params["speed"]["maximum"], 1.5)
         self.assertEqual(params["voice"]["default"], "chaowen")
         self.assertEqual(params["voice"]["enum"],
-                         ["chaowen", "xiao_ya", "qwen3_narrator", "qwen3_clone", "indextts_narrator"])
+                         ["chaowen", "xiao_ya", "qwen3_narrator", "qwen3_clone", "indextts_narrator", *server.PRESETS])
+        self.assertEqual(len(server.PRESETS), 60)
         self.assertIn("3–15", params["referenceAssetId"]["description"])
         self.assertEqual(params["referenceText"]["maxLength"], 300)
         clone, refs = voice["allOf"]

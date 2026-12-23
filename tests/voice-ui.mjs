@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { audioPlan } from '../web/preview.js'
 import { demo, fitVoiceBatch, scene, validate } from '../web/project.js'
-import { readVoiceCatalog, readVoiceWaveformAudio, voicePickerView, voiceProgress, voiceRequest, voiceStatus } from '../web/voices.js'
+import { voiceGroups, readVoiceCatalog, readVoiceWaveformAudio, voicePickerView, voiceProgress, voiceRequest, voiceStatus } from '../web/voices.js'
 
 const audition = '雨停了。先听一听，屋檐还在滴水。别急——等那盏灯亮起来，我们就出发。'
 const directory = [
@@ -76,6 +76,8 @@ test('waveform audio is fetched for generated assets and both historical Piper p
   const asset = { kind: 'audio', name: '雨停了', url: '/assets/voice' }
   const eligible = [
     { engine: 'piper', voiceId: 'chaowen' },
+    { engine: 'genshin', voiceId: 'genshin_52' },
+    { engine: 'qwen3', voiceId: 'original_07' },
     { engine: 'Piper', voiceId: 'xiao_ya' },
     { engine: 'qwen3', voiceId: 'qwen3_narrator' },
     { engine: 'qwen3', voiceId: 'qwen3_clone', referenceAssetId: 'sample' },
@@ -220,4 +222,18 @@ test('status names the model version or the missing input, and progress counts b
   assert.match(step.elapsed, /01:05/)
   assert.match(step.hint, /首次需加载模型，约 1–5 分钟.*共 3 镜，后续每镜几秒到半分钟/)
   assert.doesNotMatch(voiceProgress(directory[0], undefined, 1, 1, 0).hint, /分钟/)
+})
+
+test('preset groups, audition and direct requests share the selected ID', () => {
+  const v = { id: 'original_01', label: '樱桃', engine: 'qwen3', tag: '元气甜美',
+    category: '原创二次元', sampleUrl: '/api/voice-samples/original_01', available: true, styles: ['neutral'] }
+  const voices = [...directory, v]
+  assert.deepEqual([...voiceGroups(voices).keys()], ['常用配音', '原创二次元'])
+  const settings = { voice: v.id, speed: 1.1, style: 'warm', referenceText: '旧转写', referenceAssetId: 'a3' }
+  const view = voicePickerView(voices, settings, samples)
+  assert.equal(view.showReference, false)
+  assert.equal(view.sample.url, v.sampleUrl)
+  assert.equal(view.choices.at(-1).label, '樱桃 · 元气甜美')
+  assert.deepEqual(voiceRequest(voices, settings, samples), { voice: v.id, speed: 1.1, style: 'neutral' })
+  assert.equal(voicePickerView([{ ...v, sampleUrl: '/assets/private' }], settings, samples).sample, null)
 })

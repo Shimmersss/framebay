@@ -16,7 +16,7 @@ from typing import NamedTuple
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 try:
-    from tts.catalog import LABELS, expressive_voices
+    from tts.catalog import LABELS, PRESETS, expressive_voices
 finally:
     sys.path.pop(0)
 
@@ -87,7 +87,7 @@ TOOLS = {
     "synthesize_voice": Tool("POST", "/api/voice", "本地合成配音，返回音频素材和本机试听链接 previewUrl。将素材 ID 写入镜头 audio。", fields({
         "text": string("配音文案", pattern=r"\S", maxLength=300),
         "voice": string("按 list_voices 选择已就绪的音色 ID，同时指定引擎", default="chaowen",
-                        enum=["chaowen", "xiao_ya", "qwen3_narrator", "qwen3_clone", "indextts_narrator"]),
+                        enum=["chaowen", "xiao_ya", "qwen3_narrator", "qwen3_clone", "indextts_narrator", *PRESETS]),
         "referenceAssetId": string("list_assets 的 3–15 秒音频 ID，仅用本地自生成、自有或明确获授权声音。"
                                    "qwen3_clone 必填，indextts_narrator 可选", pattern=rf"^{ID}$"),
         "referenceText": string("参考音频的准确转写，仅 qwen3_clone 使用且必填", pattern=r"\S", maxLength=300),

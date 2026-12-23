@@ -23,10 +23,10 @@ import time
 import wave
 
 if __package__:
-    from .catalog import CATALOG, LABELS, index_ready, qwen_ready
+    from .catalog import CATALOG, LABELS, PRESETS, index_ready, qwen_ready
 else:
     sys.dont_write_bytecode = True
-    from catalog import CATALOG, LABELS, index_ready, qwen_ready
+    from catalog import CATALOG, LABELS, PRESETS, index_ready, qwen_ready
 
 
 TTS_HOME = Path(os.environ.get("FRAMEBAY_TTS_HOME") or Path(__file__).resolve().parents[1] / "data/tts")
@@ -337,6 +337,27 @@ def check_job(voice, style, speed, output, raw, reference):
 
 def serve_job(voice, line):
     job = json.loads(line)
+    if "preset" in job or voice == "genshin":
+        preset = job.get("preset")
+        entry = PRESETS.get(preset)
+        expected = {"qwen3_clone": "qwen3", "genshin": "genshin"}.get(voice)
+        if (not entry or entry["engine"] != expected or job["style"] != "neutral"
+                or set(job) != {"text", "style", "speed", "output", "preset"}):
+            raise ValueError("无效的预设音色参数")
+        result = check_job(preset, job["style"], job["speed"], Path(job["output"]), job["text"], None)
+        if voice == "genshin":
+            return {**result, "speakerId": entry["speakerId"]}
+        folder = TTS_HOME / "presets"
+        wav, txt = (folder / (preset + ext) for ext in (".wav", ".txt"))
+        if any(path.resolve() != path or not path.is_file() for path in (wav, txt)):
+            raise ValueError("预设样本缺失或使用了链接")
+        with wave.open(str(wav)) as audio:
+            if not 3 <= audio.getnframes() / audio.getframerate() <= 15:
+                raise ValueError("预设样本须为 3–15 秒")
+        transcript = txt.read_text(encoding="utf-8").strip()
+        if not 1 <= len(transcript) <= 300 or "\x00" in transcript:
+            raise ValueError("无效的预设转写")
+        return {**result, "reference": wav, "transcript": transcript}
     raw = job["text"]
     if voice == "qwen3_clone":
         raw = json.dumps({"text": raw, "referenceText": job.get("referenceText")})
@@ -409,6 +430,9 @@ def serve(voice):
         engine = None
         for line in sys.stdin.buffer:
             job = serve_job(voice, line)
+            if engine is None and voice == "genshin":
+                from genshin import GenshinEngine
+                engine = GenshinEngine(TTS_HOME, publish_wav)
             engine = engine or Engine(voice)
             engine.speak(job)
             print('{"ok":true}', file=replies, flush=True)
@@ -416,7 +440,7 @@ def serve(voice):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--voice", required=True, choices=PACKAGES)
+    parser.add_argument("--voice", required=True, choices=[*PACKAGES, "genshin"])
     parser.add_argument("--serve", action="store_true", help="常驻模式，从 stdin 逐行接收 JSON 任务")
     parser.add_argument("--style", choices=LABELS)
     parser.add_argument("--speed", type=float)
@@ -424,6 +448,8 @@ def main():
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     single = (args.style, args.speed, args.output)
+    if args.voice == "genshin" and not args.serve:
+        parser.error("GenshinVoice 需要通过 --serve 选择角色")
     if args.serve:
         if any(value is not None for value in (*single, args.reference_audio)):
             parser.error("--serve 只与 --voice 一起使用")

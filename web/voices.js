@@ -14,7 +14,11 @@ function isVoiceAsset(asset) {
   if (asset?.kind !== 'audio') return false
   const { engine, voiceId, name } = asset
   if (engine != null || voiceId != null)
-    return typeof engine === 'string' && voiceEngines.get(voiceId) === engine.toLowerCase()
+    return typeof engine === 'string' && (
+      voiceEngines.get(voiceId) === engine.toLowerCase() ||
+      (engine === 'qwen3' && /^original_0[1-7]$/.test(voiceId)) ||
+      (engine === 'genshin' && /^genshin_([0-4]\d|5[0-2])$/.test(voiceId))
+    )
   return typeof name === 'string' && (name.startsWith('小雅 · ') || name.startsWith('超文 · '))
 }
 
@@ -58,7 +62,7 @@ export function voiceStyle(voice, preferred) {
   return styles.includes('neutral') ? 'neutral' : styles[0]
 }
 
-const engineNames = new Map([['piper', 'Piper'], ['qwen3', 'Qwen3'], ['indextts', 'IndexTTS']])
+const engineNames = new Map([['piper', 'Piper'], ['qwen3', 'Qwen3'], ['indextts', 'IndexTTS'], ['genshin', 'GenshinVoice']])
 
 function voiceName(voice) {
   return (engineNames.get(voice.engine.toLowerCase()) ?? voice.engine) + ' · ' + voice.label
@@ -69,10 +73,20 @@ function validReference(asset) {
     asset.duration >= 3 && asset.duration <= 15
 }
 
+export function voiceGroups(voices) {
+  const groups = new Map()
+  for (const voice of voices) {
+    const name = voice.category || '常用配音'
+    if (!groups.has(name)) groups.set(name, [])
+    groups.get(name).push(voice)
+  }
+  return groups
+}
+
 export function voicePickerView(voices, settings, assets) {
   const voice = voices.find((v) => v.id === settings.voice)
   const choices = voices.map((v) => {
-    const short = voiceName(v)
+    const short = v.engine === 'genshin' ? v.label : v.tag ? v.label + ' · ' + v.tag : voiceName(v)
     const name = [short, v.version].filter(Boolean).join(' · ')
     const reason = v.available ? '' : v.reason || '请检查本地模型与运行环境'
     return { id: v.id, disabled: !v.available, reason, name,
@@ -89,6 +103,8 @@ export function voicePickerView(voices, settings, assets) {
   const selected = showReference && assets.get(settings.referenceAssetId)
   return {
     voice, choices, showReference, references,
+    sample: voice?.sampleUrl && voice.sampleUrl === '/api/voice-samples/' + voice.id
+      ? { name: '试听 · ' + voice.label, url: voice.sampleUrl } : null,
     license: voice?.license ? '模型许可：' + voice.license : '',
     reviewLicense: /非商业|商用.*复核/.test(voice?.license),
     defaultReference: voice?.id === 'indextts_narrator' && !settings.referenceAssetId,
@@ -118,7 +134,8 @@ export function voiceStatus(voice, settings, assets, legacy = false) {
   const request = { voice: voice.id, speed, ...(style ? { style } : {}) }
   if (voice.supportsReference && referenceAssetId) request.referenceAssetId = referenceAssetId
   if (voice.requiresReferenceText) request.referenceText = text
-  const wait = voice.engine.toLowerCase() === 'piper' ? '约 1–2 秒' : '首镜约 1–5 分钟，后续每镜几秒到半分钟'
+  const wait = voice.engine.toLowerCase() === 'piper' ? '约 1–2 秒'
+    : voice.engine === 'genshin' ? '首次需加载角色模型，后续可复用' : '首镜约 1–5 分钟，后续每镜几秒到半分钟'
   const message = legacy ? '旧版 Piper 接口可用，模型状态在合成时确认。'
     : [voice.version, '已就绪', wait].filter(Boolean).join(' · ')
   return { invalidSpeed, invalidTranscript, message, request }
@@ -136,7 +153,8 @@ export function voiceProgress(voice, style, current, total, seconds) {
   const phase = neural && seconds >= 420 ? '等待时间较长，仍在等待本机返回结果'
     : neural && seconds < 5 ? '正在启动本地引擎' : '正在本机合成语音'
   const message = phase + '（第 ' + current + '/' + total + ' 镜）'
-  let hint = neural ? '首次需加载模型，约 1–5 分钟。' : ''
+  let hint = voice.engine === 'genshin' ? '首次需加载本地角色模型。'
+    : neural ? '首次需加载模型，约 1–5 分钟。' : ''
   if (neural && total > 1) hint += '共 ' + total + ' 镜，后续每镜几秒到半分钟。'
   return { title, message, elapsed: '本镜已等待 ' + time, hint: hint + '合成期间请勿关闭页面。' }
 }

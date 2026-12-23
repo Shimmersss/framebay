@@ -6,19 +6,24 @@ export function voiceIdleMs(seconds = process.env.FRAMEBAY_TTS_IDLE_SECONDS) {
 }
 
 // Keep one neural model loaded between consecutive clips. A worker serves a single
-// voice, reads one JSON job per stdin line and answers with one stdout line. Any
+// model, reads one JSON job per stdin line and answers with one stdout line. Any
 // failure ends the process, so the next clip always starts from a fresh model.
 export function createVoiceWorker(idleMs = voiceIdleMs()) {
-  let current = null
+  let current = null, closing = Promise.resolve()
 
-  async function release() {
+  async function release(force = false) {
     const worker = current
-    if (!worker) return
+    if (!worker) return closing
     current = null
     clearTimeout(worker.idle)
-    worker.proc.kill('SIGKILL')
-    // Two models do not fit in memory. Wait until the old one is gone.
+    // Let Python release native resources on EOF. A new model must wait even
+    // if the idle timer started the shutdown before the next request arrived.
+    closing = worker.closed
+    if (force) worker.proc.kill('SIGKILL')
+    else worker.proc.stdin.end()
+    const fallback = setTimeout(() => worker.proc.kill('SIGKILL'), 5000)
     await worker.closed
+    clearTimeout(fallback)
   }
 
   function start(voice, command, args) {
@@ -57,7 +62,7 @@ export function createVoiceWorker(idleMs = voiceIdleMs()) {
     worker.settle = null
     if (current === worker) {
       if (result === 'done') worker.idle = setTimeout(release, idleMs)
-      else await release()
+      else await release(true)
     }
     return result
   }

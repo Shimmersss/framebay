@@ -36,6 +36,8 @@
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"list_voices","arguments":{}}}
 ```
 
+按 `category` 分组。预设可通过 `sampleUrl` 在本机试听。原创二次元（`original_01` 至 `original_07`）和原神角色（`genshin_00` 至 `genshin_52`）仅支持自然风格，无需参考参数。角色声音商用授权未确认。
+
 从 `voices` 选择 `available:true` 的条目，将其 `id` 传给 `voice`。未就绪时查看 `reason`，向用户说明 `version` 和 `license`。只提交该音色 `styles` 内的 ID，中文名见 `styleLabels`。默认 Piper 超文 `chaowen`，另有小雅 `xiao_ya`，均只支持 `neutral`（自然）。
 
 - `qwen3_narrator` 固定使用 1.7B CustomVoice 8-bit，提供自然、`warm`（温暖）、`tense`（有张力），不接受参考。0.6B 已移除，不会自动回退。

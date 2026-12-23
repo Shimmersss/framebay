@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 CATALOG = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
+PRESETS = json.loads(Path(__file__).with_name("presets.json").read_text(encoding="utf-8"))
 LABELS = CATALOG["styleLabels"]
 
 

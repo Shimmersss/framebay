@@ -7,6 +7,7 @@ import { text } from 'node:stream/consumers'
 import { beforeEach, test } from 'node:test'
 import { neuralTimeoutMs, referenceFile, server, voiceAsset, voiceWorkerInput } from '../server.mjs'
 import { readVoiceCatalog, voiceRequest } from '../web/voices.js'
+import presets from '../tts/presets.json' with { type: 'json' }
 import catalog from '../tts/catalog.json' with { type: 'json' }
 
 const line = '雨停了。先听一听，屋檐还在滴水。别急——等那盏灯亮起来，我们就出发。'
@@ -42,6 +43,7 @@ test('voice discovery is local, read-only and explicit about missing dependencie
   assert.deepEqual(body.voices.map(({ id, engine }) => [id, engine]), [
     ['chaowen', 'piper'], ['xiao_ya', 'piper'],
     ['qwen3_narrator', 'qwen3'], ['qwen3_clone', 'qwen3'], ['indextts_narrator', 'indextts'],
+    ...Object.entries(presets).map(([id, v]) => [id, v.engine]),
   ])
   for (const v of body.voices) {
     assert.ok(v.label.trim() && v.version && v.reason && v.license)
@@ -183,7 +185,7 @@ if (models) test('real Piper voices serialize, register WAVs and preserve earlie
   fs.symlinkSync(models, 'data/models')
   fs.symlinkSync(resolve(import.meta.dirname, '../voice.mjs'), 'voice.mjs')
   const { voices } = (await request('/api/voices')).body
-  assert.deepEqual(voices.map((v) => v.available), [true, true, false, false, false])
+  assert.deepEqual(voices.filter((v) => v.available).map((v) => v.id), ['chaowen', 'xiao_ya'])
   const [first, busy] = await Promise.all([synth({}), synth({ voice: 'xiao_ya' })])
   assert.equal(busy.status, 400)
   assert.match(busy.body.error, /正在生成/)
@@ -296,4 +298,42 @@ test('local audio goes through registration and real decoding, only the resolved
   await assert.rejects(referenceFile(invalid.id, new Map([[invalid.id, invalid]])), /无法解码/)
   assert.deepEqual(fs.readFileSync(file), wav)
   assert.equal(fs.existsSync('data/project.json'), false)
+})
+
+test('preset routes only expose registered WAVs and keep internal speaker parameters private', async (t) => {
+  fs.mkdirSync(resolve(import.meta.dirname, '../data'), { recursive: true })
+  const root = fs.mkdtempSync(resolve(import.meta.dirname, '../data/verify-presets-'))
+  t.diagnostic(root)
+  process.chdir(root)
+  fs.mkdirSync('data/tts/presets', { recursive: true })
+  const wav = resolve(import.meta.dirname, '../evidence/voice.wav')
+  fs.symlinkSync(wav, 'data/tts/presets/original_01.wav')
+  fs.copyFileSync(wav, 'data/tts/presets/genshin_00.wav')
+  for (const id of ['original_01', 'genshin_53', 'constructor', 'genshin_00.wav', 'original_01.txt'])
+    assert.equal((await request('/api/voice-samples/' + id)).status, 404)
+  const { voices } = (await request('/api/voices')).body
+  const original = voices.find((v) => v.id === 'original_01')
+  const role = voices.find((v) => v.id === 'genshin_00')
+  assert.equal(original.sampleUrl, null)
+  assert.equal(role.sampleUrl, '/api/voice-samples/genshin_00')
+  assert.equal(role.available, false)
+  // Audition remains available even when this machine has no synthesis model.
+  const [client, peer] = duplexPair()
+  server.emit('connection', peer)
+  client.write(`GET ${role.sampleUrl} HTTP/1.0\r\nHost: 127.0.0.1:47831\r\nRange: bytes=0-3\r\n\r\n`)
+  const [headers, signature] = (await text(client)).split('\r\n\r\n')
+  assert.match(headers, /^HTTP\/1\.1 206 /)
+  assert.match(headers, /Content-Type: audio\/wav/i)
+  assert.equal(signature, 'RIFF')
+  assert.equal(fs.existsSync('data/assets'), false)
+  assert.equal(voices.filter((v) => v.category === '原创二次元').length, 7)
+  assert.equal(voices.filter((v) => v.category === '原神角色').length, 53)
+  for (const [v, worker] of [[original, 'qwen3_clone'], [role, 'genshin']]) {
+    const { args, job } = voiceWorkerInput(v, { text: line }, 'out.wav')
+    assert.equal(job.preset, v.id)
+    assert.deepEqual(args, ['tts/synthesize.py', '--voice', worker, '--serve'])
+    assert.ok(voiceAsset(v, 'neutral', line).name.includes(v.label))
+    for (const fields of [{ referenceText: line }, { referenceAssetId: 'id' }, { speakerId: 7 }, { preset: 'x' }])
+      assert.equal((await synth({ voice: v.id, ...fields })).status, 400)
+  }
 })

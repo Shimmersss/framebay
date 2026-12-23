@@ -381,6 +381,12 @@ select:focus {
   padding-left: 16px;
   margin: 4px 0;
 }
+.voice-picker input[type="search"] {
+  margin-bottom: 6px;
+}
+.voice-sample {
+  color: var(--accent);
+}
 .voice-picker audio {
   margin-top: 6px;
   height: 32px;

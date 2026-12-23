@@ -121,3 +121,12 @@ printf '%s\n' "$TEXT" |
 ```
 
 检查每个 WAV 的大小、时长和信号，并逐字试听。仅在相应路径真实合成通过后，由部署方设置独立的 `data/tts/qwen3_narrator.ready`、`data/tts/qwen3_clone.ready` 或 `data/tts/indextts_narrator.ready`。服务要求 Python 可执行、适配器可读、[清单](catalog.json)中的对应资源齐全。Qwen 检查型号、量化配置与 Serena 或克隆编码器。如果就绪记录的 `model_revision=<40 位提交号>` 和模型目录下 `.cache/huggingface/download/model.safetensors.metadata` 首行均有版本号，两者必须一致。现有 0.6B 验收记录与 1.7B 不符时，请在验收通过后更新标记并保留原证据。CLI 验收不依赖标记。
+
+## 本地预设音色
+
+[预设目录](presets.json)登记稳定 ID、名称和引擎。模型、转写、样音和第三方代码均保存在本机 `data/`，换机时需单独恢复。仅安装可信且有权使用的资源。
+
+- 在 `data/tts/presets/` 下按 ID 放置普通 WAV 文件，例如 `original_01.wav` 和 `genshin_00.wav`。试听只读取对应 WAV，不读取素材库或扫描其他音频。使用单声道 PCM16。不要使用符号链接。
+- 原创音色使用已经验收的 `qwen3_clone`，每个 ID 需要一份 3–15 秒参考 WAV 和同名 UTF-8 逐字转写 TXT（1–300 字）。保留这两份文件即可重复配音，无需在工作站加载 VoiceDesign。
+- 原神角色使用本机 `data/GenshinVoice/` 下的 [GenshinVoice](https://github.com/TimeRainStarSky/GenshinVoice) 代码、`configs/genshin.json` 和 `G_809000.pth`。仅在确认来源和使用权后安装。当前验证版本为 d8d4aaf，PyTorch 缺少 torch.jit.script 时，需在 commons.py 移除该装饰器并保留函数。复用工作站 Python、PyTorch，独立依赖安装到 `data/GenshinVoice/local-packages/`，包括 cn2an、jieba、pypinyin、pypinyin-dict、Unidecode、phonemizer 和 setuptools<81。角色编号 0–52 与模型说话者顺序一致，样音仅供试听。代码许可不代表角色声音商用授权。
+- 首次更新服务代码需在正常 Mac 会话中让工作站重新加载后端。补齐本地文件后，可在「AI 配音」刷新音色状态。预设通过同一合成接口提交，服务端按 ID 选择固定参考或角色编号，不接受前端指定文件路径或说话者编号。
