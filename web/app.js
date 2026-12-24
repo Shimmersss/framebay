@@ -1,8 +1,13 @@
+import { lessonEditor } from './lessonui.js'
+import { lessonId, speakers } from './lesson.js'
 import {
   frameSize,
   styles,
   effects,
   scene,
+  replyScene,
+  chatFrame,
+  chatImageIds,
   demo,
   validate,
   attach,
@@ -188,10 +193,13 @@ function sync(el, pos, vol, active = true) {
     })
   else if (!playing || !active) el.pause()
 }
+function drawScene(s) {
+  const chat = chatFrame(p, i, assets)
+  const local = t - offset(i)
+  paint(canvas, s, chat && !playing && local === 0 ? 0.25 : local, media(s.asset), chat, chatImageIds(s, chat).map(id => media(id)))
+}
 function draw() {
-  const s = current(),
-    local = t - offset(i)
-  paint(canvas, s, local, media(s.asset))
+  drawScene(current())
 }
 function position() {
   const s = current(),
@@ -322,6 +330,8 @@ function apply(a) {
     s.asset = a.id
     s.start = 0
     if (a.kind === 'video') {
+      delete s.chat
+      delete s.lesson
       s.duration = Math.min(60, a.duration)
       s.title = s.caption = ''
     }
@@ -336,10 +346,14 @@ function library() {
       'styles',
       name,
       thumb({ style }),
-      () => change((n, s) => Object.assign(s, { style, asset: '', start: 0 })),
+      () => change((n, s) => {
+        delete s.chat
+        delete s.lesson
+        Object.assign(s, { style, asset: '', start: 0 })
+      }),
       '替换当前画面',
     )
-  const all = [...assets.values()].reverse()
+  const all = [...assets.values()].filter(a => !a.lessonPose && a.lessonIndex == null && !a.lessonBed).reverse()
   const signal = all.find((a) => a.name === '信号之间.mp4')
   $('hyperframes').hidden = !signal
   $('hyperframesHint').hidden = !!signal
@@ -631,7 +645,7 @@ function inspector() {
     a = assets.get(s.asset),
     area = $('inspect')
   $('sceneLabel').textContent = '镜头 ' + String(i + 1).padStart(2, '0')
-  $('type').textContent = a
+  $('type').textContent = s.lesson ? '双人教学' : s.chat ? '贴图对话' : a
     ? a.kind === 'image'
       ? '图片'
       : '视频'
@@ -641,10 +655,21 @@ function inspector() {
   )
   if (tab === 0) {
     area.innerHTML =
-      field('title', '标题', s.title, 'text', 'maxlength="80"') +
-      '<label for="caption">字幕</label><textarea id="caption" rows="2" maxlength="200">' +
+      '<label for="chat">画面布局</label><select id="chat">' +
+      options({ '': '普通镜头', left: '贴图对话 · 左侧', right: '贴图对话 · 右侧' }, s.chat || '') +
+      '</select>' +
+      (s.chat ? '<label for="sticker">角色贴图</label><select id="sticker">' +
+        options(Object.fromEntries([['', '用角色首字'], ...[...assets.values()]
+          .filter((item) => item.kind === 'image').map((item) => [item.id, item.name])]), s.asset) +
+        '</select><p class="hint">可从素材库导入透明 PNG，新消息会随配音弹出，自动上推旧消息。</p>' : '') +
+      (s.lesson ? field('lessonBoard', '板书（留空按台词生成）', s.lesson.board, 'text', 'maxlength="48"') +
+        '<button id="editLesson" class="soft wide">修改全片文案与配音</button>' : '') +
+      field('title', s.chat ? '角色名' : '标题', s.title, 'text', 'maxlength="80"' + (s.lesson ? ' disabled' : '')) +
+      '<label for="caption">' + (s.chat ? '台词' : '字幕') + '</label><textarea id="caption" rows="2" maxlength="200">' +
       esc(s.caption) +
-      '</textarea><div class="row"><section>' +
+      '</textarea>' +
+      (s.chat ? '<button class="soft wide" id="reply">＋ 添加对方回复</button>' : '') +
+      '<div class="row"><section>' +
       field(
         'duration',
         '时长 (秒)',
@@ -681,11 +706,49 @@ function inspector() {
         )
         .join('') +
       '</div>'
+    $('chat').onchange = (event) => {
+      const side = event.target.value
+      if (side && a?.kind === 'video') {
+        event.target.value = ''
+        return toast('请先添加空镜头或选择一张图片')
+      }
+      change((n, x) => {
+        if (x.lesson && side && side !== x.chat) {
+          const from = x.asset
+          x.asset = x.lesson.partner
+          x.lesson.partner = from
+          x.title = speakers[side].name
+          x.audio = ''
+        }
+        if (!side) { delete x.chat; delete x.lesson }
+        else {
+          x.chat = side
+          if (!x.narration) x.narration = x.caption
+        }
+      })
+    }
+    if (s.chat) {
+      if (s.lesson) {
+        $('editLesson').onclick = () => $('templates').click()
+        $('lessonBoard').onchange = event => change((n, x) => { x.lesson.board = event.target.value.trim() })
+        $('caption').maxLength = 26
+        $('sticker').options[0].disabled = true
+      }
+      $('sticker').onchange = (event) => change((n, x) => (x.asset = event.target.value))
+      $('reply').onclick = () => {
+        change((n) => n.scenes.splice(i + 1, 0, replyScene(n.scenes, i)), i + 1)
+        $('caption').focus()
+      }
+    }
     for (const key of ['title', 'caption', 'duration', 'start']) {
       const input = $(key)
       input.onchange = () =>
         change(
           (n, x) => {
+            if (key === 'caption' && x.chat && (!x.narration || x.narration === x.caption)) {
+              x.narration = input.value
+              x.audio = ''
+            }
             x[key] = input.type === 'number' ? input.valueAsNumber : input.value
             if (
               key === 'start' &&
@@ -703,12 +766,7 @@ function inspector() {
       input.oninput = () => {
         if (input.type !== 'number') {
           stop()
-          paint(
-            canvas,
-            { ...current(), [key]: input.value },
-            t - offset(i),
-            media(s.asset),
-          )
+          drawScene({ ...current(), [key]: input.value })
         }
       }
     }
@@ -744,9 +802,11 @@ function inspector() {
               Math.ceil(assets.get(x.audio).duration * 100) / 100,
             )),
         )
+    if (s.lesson) $('narration').maxLength = 26
     $('narration').onchange = (e) =>
       change(
         (n, x) => {
+          if (x.lesson) x.caption = e.target.value
           x.narration = e.target.value
           x.audio = ''
           $('audio').value = ''
@@ -756,6 +816,31 @@ function inspector() {
         false,
         true,
       )
+    if (s.lesson) {
+      $('sceneVoicePicker').hidden = true
+      $('speak').textContent = '生成本句配音 · ' + speakers[s.chat].name
+      $('speak').onclick = async () => {
+        const id = speakers[s.chat].voice
+        const target = current()
+        const line = target.narration.trim()
+        if (!line) return toast('请先填写台词')
+        dialog('正在合成 · ' + speakers[s.chat].name, '<progress></progress>')
+        const marker = $('notice')
+        try {
+          const a = await api('voice',{text:line,voice:id})
+          assets.set(a.id,a)
+          library()
+          if (!modal.open || !modal.contains(marker) || current() !== target)
+            return toast('已将配音保存在素材库')
+          modal.close()
+          change((n,x) => { x.audio=a.id; x.duration=Math.max(.5,a.duration+.21) })
+        } catch (error) { fail(error) }
+      }
+      $('batch').textContent = '修改全片文案与配音'
+      $('batch').onclick = () => $('templates').click()
+      $('audio').onchange = (e) => change((n,x) => attach(x,assets.get(e.target.value)))
+      return
+    }
     const request = () => voiceRequest(voiceCatalog.voices, voiceSettings, assets)
     mountVoicePicker('sceneVoicePicker', voiceSettings, () => {
       $('speak').disabled = $('batch').disabled = !request()
@@ -1014,7 +1099,12 @@ function at(e) {
 }
 function redraw() {
   $('projectName').textContent = p.name
+  for (const s of p.scenes) if (s.lesson) {
+    media(s.asset)
+    media(s.lesson.partner)
+  }
   $('ratio').value = p.ratio
+  $('ratio').disabled = p.scenes.some(s => s.lesson)
   $('undo').disabled = !undo.length
   $('redo').disabled = !redo.length
   $('delete').disabled = p.scenes.length === 1
@@ -1047,8 +1137,20 @@ function previewTemplates(templates) {
   choice.replaceChildren(...templates.map(({ name }) => new Option(name)))
   $('templatePicker').hidden = templates.length === 1
   const selection = () => templates[choice.selectedIndex]
+  const lesson = templates.findIndex(item => item.id === lessonId)
+  const editor = lesson < 0 ? null : lessonEditor({
+    project: p, template: templates[lesson].project, assets,
+    synthesize: request => api('voice', request),
+    busy: () => $('export').disabled || ['queued', 'running'].includes(job?.status),
+    refresh: library,
+    onReady: (project, output) => {
+      if (replace(project) && output) exporting(true)
+    },
+  })
+  if (editor) choice.selectedIndex = lesson
   const show = () => {
     const { name, description, project } = selection()
+    editor?.setActive(selection().id === lessonId)
     const duration = project.scenes.reduce((sum, s) => sum + s.duration, 0)
     $('templateName').textContent = name
     $('templateDescription').textContent = description
@@ -1068,8 +1170,8 @@ function previewTemplates(templates) {
   }
   choice.onchange = show
   $('applyTemplate').onclick = () =>
-    replace({ ...selection().project, ...frame() }, 1)
-  $('cancelTemplate').onclick = () => modal.close()
+    selection().id === lessonId ? editor.generate() : replace({ ...selection().project, ...frame() }, 1)
+  $('cancelTemplate').onclick = editor?.stop ?? (() => modal.close())
   show()
 }
 $('files').onclick = () => {
@@ -1115,6 +1217,22 @@ $('templates').onclick = () => {
       </div>
       <h3 id="templateName"></h3>
       <p id="templateDescription"></p>
+      <section id="lessonEditor" hidden>
+        <label for="lessonName">视频标题（选填）</label>
+        <input id="lessonName" maxlength="80" placeholder="默认取首句，原稿沿用第一期标题">
+        <div class="row lesson-tools">
+          <label for="lessonText">对话文案</label>
+          <button id="lessonFirst" class="soft">第一期原稿</button>
+          <button id="lessonClear" class="soft">清空重写</button>
+        </div>
+        <textarea id="lessonText" maxlength="4800" rows="8" placeholder="派蒙：怎么检查复习效果？&#10;芙宁娜：合上书，自己讲一遍。"></textarea>
+        <p class="hint">每行一句，默认从派蒙开始轮流说。未分行的纯文本按句号、问号或叹号拆分。可写「派蒙：」或「芙宁娜：」指定角色。用「｜」在句末附上板书，如「先试一遍。｜第一步：尝试」。</p>
+        <p class="hint">原稿保留小车和曲线演示。新文案自动生成问题、步骤和重点卡片。角色及声音的商业授权需另行确认。</p>
+        <label for="lessonMode">完成后</label>
+        <select id="lessonMode"><option value="export">自动导出 MP4</option><option value="edit">留在时间线预览和编辑</option></select>
+        <p id="lessonStatus" role="status"></p>
+        <progress id="lessonProgress" hidden></progress>
+      </section>
       <p id="templateSummary" class="hint" aria-live="polite"></p>
       <ol id="templateScenes" aria-label="镜头概要"></ol>
       <p id="templateWarning" class="hint">载入会替换当前工程并自动保存，可用一次「撤销」恢复。载入时不会自动合成旁白，可在「AI 配音」中手动生成。</p>
@@ -1264,6 +1382,24 @@ async function exporting(force = false) {
   }
 }
 $('export').onclick = () => exporting()
+$('subtitles').onclick = () => {
+  dialog('字幕', '<label for="chatSubs">全片贴图对话</label><select id="chatSubs">' +
+    options({show: '显示随声字幕', hide: '只显示聊天气泡'}, p.chatSubtitles === false ? 'hide' : 'show') +
+    '</select><p class="hint">按镜头与配音长度生成。对话优先取旁白，普通镜头优先取字幕。单句内按字数估时。</p>' +
+    '<button class="soft wide" id="srt">下载 SRT</button><button class="soft wide" id="vtt">下载 WebVTT</button>')
+  $('chatSubs').onchange = e => change(n => (n.chatSubtitles = e.target.value === 'show'), i, false)
+  for (const format of ['srt', 'vtt']) $(format).onclick = async () => {
+    try {
+      const name = p.name
+      const result = await api('subtitles', {project: p, format})
+      const link = document.createElement('a')
+      link.download = name + '.' + format
+      link.href = URL.createObjectURL(new Blob([result.text], {type: 'text/plain;charset=utf-8'}))
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    } catch (e) { fail(e) }
+  }
+}
 $('play').onclick = canvas.onclick = toggle
 $('prev').onclick = () => select(Math.max(0, i - 1))
 $('next').onclick = () => select(Math.min(p.scenes.length - 1, i + 1))
@@ -1292,7 +1428,7 @@ $('copy').onclick = () =>
   change((n, s) => n.scenes.splice(i + 1, 0, structuredClone(s)), i + 1)
 $('delete').onclick = () => change((n) => n.scenes.splice(i, 1))
 $('add').onclick = () =>
-  change((n) => n.scenes.splice(i + 1, 0, scene()), i + 1)
+  change((n) => n.scenes.splice(i + 1, 0, current().lesson ? replyScene(n.scenes, i) : scene()), i + 1)
 $('cut').onclick = () => {
   const s = current(),
     d = t - offset(i)

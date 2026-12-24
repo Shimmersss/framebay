@@ -100,6 +100,7 @@ export function validate(p, assets) {
     check(a && (a.kind === 'audio') === audio, '素材不存在或类型不符')
     return id
   }
+  check(p.chatSubtitles === undefined || typeof p.chatSubtitles === 'boolean', '对话字幕开关格式错误')
   const scenes = p.scenes.map((raw) => {
     check(raw && typeof raw === 'object' && !Array.isArray(raw), '镜头格式错误')
     const s = scene(raw)
@@ -110,6 +111,18 @@ export function validate(p, assets) {
     )
     const asset = ref(s.asset, false),
       a = assets.get(asset)
+    if (s.chat !== undefined) {
+      check(['left', 'right'].includes(s.chat), '对话位置须为 left 或 right')
+      check(!asset || a.kind === 'image', '对话贴图只能选择图片')
+    }
+    let lesson
+    if (s.lesson !== undefined) {
+      check(s.chat && p.ratio === '9:16' && s.lesson && typeof s.lesson === 'object' &&
+        !Array.isArray(s.lesson), '双人教学仅支持竖屏对话镜头')
+      const partner = ref(s.lesson.partner ?? '', false)
+      check(!partner || assets.get(partner).kind === 'image', '对方立绘必须为图片')
+      lesson = { partner, board: str(s.lesson.board ?? '', 48) }
+    }
     if (a?.kind === 'video')
       check(s.start + s.duration <= a.duration + 0.041, '截取范围超过视频长度')
     const audio = ref(s.audio, true)
@@ -119,6 +132,8 @@ export function validate(p, assets) {
         '配音过长，请延长镜头',
       )
     return {
+      ...(lesson ? { lesson } : {}),
+      ...(s.chat ? { chat: s.chat } : {}),
       asset,
       audio,
       title: str(s.title, 80),
@@ -133,6 +148,7 @@ export function validate(p, assets) {
   })
   check(scenes.reduce((n, s) => n + s.duration, 0) <= 600, '工程最长 10 分钟')
   return {
+    ...(p.chatSubtitles === undefined ? {} : {chatSubtitles: p.chatSubtitles}),
     name: p.name,
     ratio: p.ratio,
     resolution,
@@ -141,6 +157,48 @@ export function validate(p, assets) {
     music: ref(p.music ?? '', true),
     musicVolume: num(p.musicVolume ?? 0.18, 0, 1),
   }
+}
+export function previousChat(scenes, i) {
+  return scenes[i]?.chat && scenes[i - 1]?.chat ? scenes[i - 1] : null
+}
+// Retain one extra row while it slides off the top.
+export function chatFrame(p, i, assets) {
+  const s = p.scenes[i]
+  if (!s.chat) return null
+  if (s.lesson) {
+    const audio = assets.get(s.audio)
+    const previous = p.scenes[i-1]?.lesson ? p.scenes[i-1] : null
+    const seconds = Math.min(s.duration, audio?.duration ?? Infinity)
+    const starts = [0]
+    for (const item of p.scenes) starts.push(starts.at(-1) + item.duration)
+    // Authored board text belongs to the local recording, never to the catalog.
+    const copy = assets.get(p.scenes[0].audio)?.lessonCopy
+    const original = Array.isArray(copy?.titles) && copy.titles.length === 7 &&
+      Array.isArray(copy.rules) && copy.rules.length === 3 && p.scenes.length === 14 && p.scenes.every((item,j) => {
+      const clip = assets.get(item.audio)
+      return item.lesson && !item.lesson.board && clip?.lessonIndex === j &&
+        item.caption === clip.voiceText && item.narration === item.caption
+    })
+    return {history: previous ? [previous] : [], name:p.name, seconds,
+      subtitles: p.chatSubtitles === true,
+      lesson: { index:i, starts, original, copy:original ? copy : undefined, levels:audio?.levels || [] } }
+  }
+  const history = []
+  for (let j = i; history.length < 3 && previousChat(p.scenes, j); j--)
+    history.unshift(p.scenes[j - 1])
+  return { history, name: p.name, subtitles: p.chatSubtitles !== false,
+    seconds: Math.min(s.duration, assets.get(s.audio)?.duration ?? Infinity) }
+}
+export function replyScene(scenes, i) {
+  const chat = scenes[i].chat === 'left' ? 'right' : 'left'
+  const item = scenes[i]
+  if (item.lesson) return scene({ chat, title:chat === 'left' ? '派蒙' : '芙宁娜',
+    asset:item.lesson.partner, lesson:{partner:item.asset, board:''} })
+  for (let j = i - 1; j >= 0 && scenes[j].chat; j--) {
+    const { title, asset } = scenes[j]
+    if (scenes[j].chat === chat) return scene({ chat, title, asset })
+  }
+  return scene({ chat })
 }
 export function attach(s, a) {
   s.audio = a?.id || ''
@@ -192,4 +250,11 @@ export function story({ text, style, ratio = '16:9' }) {
     },
     new Map(),
   )
+}
+
+export function chatImageIds(s, chat) {
+  if (!chat) return []
+  if (!s.lesson) return chat.history.map(item => item.asset)
+  const prev = chat.history[0]
+  return [s.lesson.partner, prev?.asset, prev?.lesson?.partner]
 }

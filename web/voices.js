@@ -3,6 +3,8 @@ const legacyVoices = [
   { id: 'xiao_ya', label: '小雅', license: '小雅训练数据限非商业用途。', engine: 'Piper', available: true, styles: [] },
 ]
 const voiceEngines = new Map([
+  ['spark_paimon', 'spark'],
+  ['spark_furina', 'spark'],
   ['chaowen', 'piper'],
   ['xiao_ya', 'piper'],
   ['qwen3_narrator', 'qwen3'],
@@ -62,7 +64,7 @@ export function voiceStyle(voice, preferred) {
   return styles.includes('neutral') ? 'neutral' : styles[0]
 }
 
-const engineNames = new Map([['piper', 'Piper'], ['qwen3', 'Qwen3'], ['indextts', 'IndexTTS'], ['genshin', 'GenshinVoice']])
+const engineNames = new Map([['piper', 'Piper'], ['qwen3', 'Qwen3'], ['indextts', 'IndexTTS'], ['genshin', 'GenshinVoice'], ['spark', 'Spark-TTS']])
 
 function voiceName(voice) {
   return (engineNames.get(voice.engine.toLowerCase()) ?? voice.engine) + ' · ' + voice.label
@@ -135,7 +137,7 @@ export function voiceStatus(voice, settings, assets, legacy = false) {
   if (voice.supportsReference && referenceAssetId) request.referenceAssetId = referenceAssetId
   if (voice.requiresReferenceText) request.referenceText = text
   const wait = voice.engine.toLowerCase() === 'piper' ? '约 1–2 秒'
-    : voice.engine === 'genshin' ? '首次需加载角色模型，后续可复用' : '首镜约 1–5 分钟，后续每镜几秒到半分钟'
+    : voice.engine === 'genshin' ? '首次需加载角色模型，后续可复用' : '首次需加载模型，后续可复用'
   const message = legacy ? '旧版 Piper 接口可用，模型状态在合成时确认。'
     : [voice.version, '已就绪', wait].filter(Boolean).join(' · ')
   return { invalidSpeed, invalidTranscript, message, request }
@@ -154,7 +156,7 @@ export function voiceProgress(voice, style, current, total, seconds) {
     : neural && seconds < 5 ? '正在启动本地引擎' : '正在本机合成语音'
   const message = phase + '（第 ' + current + '/' + total + ' 镜）'
   let hint = voice.engine === 'genshin' ? '首次需加载本地角色模型。'
-    : neural ? '首次需加载模型，约 1–5 分钟。' : ''
+    : neural ? '首次加载耗时取决于模型和存储位置。' : ''
   if (neural && total > 1) hint += '共 ' + total + ' 镜，后续每镜几秒到半分钟。'
   return { title, message, elapsed: '本镜已等待 ' + time, hint: hint + '合成期间请勿关闭页面。' }
 }

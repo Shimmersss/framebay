@@ -693,3 +693,9 @@ progress {
 #level::-webkit-meter-bar { background: #393e45; border: 0; }
 #level::-webkit-meter-optimum-value { background: var(--accent); }
 #mute[aria-pressed="true"] { background: #593529; color: #ffbe95; }
+dialog:has(#lessonEditor:not([hidden])) { width: min(580px, 94vw) }
+#lessonEditor .lesson-tools { margin: 12px 0 6px; align-items:center }
+.lesson-tools label { margin: 0 auto 0 0 }
+#lessonText { line-height: 1.65; resize: vertical; min-height: 112px }
+#lessonStatus { color: var(--accent); font-variant-numeric: tabular-nums }
+#lessonEditor progress[hidden] { display:none }

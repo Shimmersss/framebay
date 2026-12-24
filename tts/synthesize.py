@@ -23,9 +23,11 @@ import time
 import wave
 
 if __package__:
+    from .local_runtime import LOCAL, local_model, use_local_python
     from .catalog import CATALOG, LABELS, PRESETS, index_ready, qwen_ready
 else:
     sys.dont_write_bytecode = True
+    from local_runtime import LOCAL, local_model, use_local_python
     from catalog import CATALOG, LABELS, PRESETS, index_ready, qwen_ready
 
 
@@ -137,7 +139,8 @@ def load_qwen(model_dir, voice):
     import mlx.core as mx
 
     with timed("load"):
-        from mlx_audio.tts.utils import load_model
+        with timed("imports"):
+            from mlx_audio.tts.utils import load_model
 
         with memory_weights(mx):
             model = load_model(model_dir, lazy=False)
@@ -181,6 +184,10 @@ def load_index(model_dir):
     from transformers import AutoFeatureExtractor, Wav2Vec2BertModel
 
     assets = TTS_HOME / "cache/index-assets"
+    if Path(sys.prefix) == LOCAL / "venv":
+        assets = local_model(assets)
+    if os.getenv("FRAMEBAY_TTS_TRACE") == "1":
+        print(f"index assets={assets}", file=sys.stderr, flush=True)
 
     def load_tensor(path):
         with read_weight(path) as buffer:
@@ -337,14 +344,16 @@ def check_job(voice, style, speed, output, raw, reference):
 
 def serve_job(voice, line):
     job = json.loads(line)
-    if "preset" in job or voice == "genshin":
+    if "preset" in job or voice in ("genshin", "spark"):
         preset = job.get("preset")
         entry = PRESETS.get(preset)
-        expected = {"qwen3_clone": "qwen3", "genshin": "genshin"}.get(voice)
+        expected = {"qwen3_clone": "qwen3", "genshin": "genshin", "spark": "spark"}.get(voice)
         if (not entry or entry["engine"] != expected or job["style"] != "neutral"
                 or set(job) != {"text", "style", "speed", "output", "preset"}):
             raise ValueError("无效的预设音色参数")
         result = check_job(preset, job["style"], job["speed"], Path(job["output"]), job["text"], None)
+        if voice == "spark":
+            return {**result, "speaker": entry["label"]}
         if voice == "genshin":
             return {**result, "speakerId": entry["speakerId"]}
         folder = TTS_HOME / "presets"
@@ -397,6 +406,10 @@ class Engine:
         package = PACKAGES[voice]
         print(f"{voice} {package}={version(package)} mlx={version('mlx')} model={model_name}",
               file=sys.stderr, flush=True)
+        if Path(sys.prefix) == LOCAL / "venv":
+            model_dir = local_model(model_dir)
+        if os.getenv("FRAMEBAY_TTS_TRACE") == "1":
+            print(f"weights={model_dir}", file=sys.stderr, flush=True)
         if self.qwen:
             self.model = load_qwen(model_dir, voice)
         else:
@@ -433,6 +446,10 @@ def serve(voice):
             if engine is None and voice == "genshin":
                 from genshin import GenshinEngine
                 engine = GenshinEngine(TTS_HOME, publish_wav)
+            if engine is None and voice == "spark":
+                from spark_voice import SparkEngine
+                configure_offline_cache()
+                engine = SparkEngine(LOCAL / "spark-zh", publish_wav)
             engine = engine or Engine(voice)
             engine.speak(job)
             print('{"ok":true}', file=replies, flush=True)
@@ -440,16 +457,17 @@ def serve(voice):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--voice", required=True, choices=[*PACKAGES, "genshin"])
+    parser.add_argument("--voice", required=True, choices=[*PACKAGES, "genshin", "spark"])
     parser.add_argument("--serve", action="store_true", help="常驻模式，从 stdin 逐行接收 JSON 任务")
     parser.add_argument("--style", choices=LABELS)
     parser.add_argument("--speed", type=float)
     parser.add_argument("--reference-audio", type=Path, help="服务解析的本地音频素材绝对路径")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    use_local_python(args.voice)
     single = (args.style, args.speed, args.output)
-    if args.voice == "genshin" and not args.serve:
-        parser.error("GenshinVoice 需要通过 --serve 选择角色")
+    if args.voice in ("genshin", "spark") and not args.serve:
+        parser.error("角色配音 需要通过 --serve 选择角色")
     if args.serve:
         if any(value is not None for value in (*single, args.reference_audio)):
             parser.error("--serve 只与 --voice 一起使用")

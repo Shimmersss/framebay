@@ -1,5 +1,5 @@
 import { paint } from './paint.js'
-let media
+let media, chat, stickers
 
 export function captureTime(s, t, duration, fps) {
   const start = s.start + t
@@ -9,13 +9,19 @@ export function captureTime(s, t, duration, fps) {
   return Math.max(0, Math.min(center, duration - 0.001))
 }
 
-async function openMedia(a) {
+async function image(a) {
+  const el = new Image()
+  el.src = a.url
+  await el.decode()
+  return el
+}
+async function openMedia(a, context, images = []) {
   media = null
+  chat = context
+  stickers = await Promise.all(images.map(asset => asset ? image(asset) : null))
   if (!a) return
   if (a.kind === 'image') {
-    media = new Image()
-    media.src = a.url
-    await media.decode()
+    media = await image(a)
     return
   }
   media = document.createElement('video')
@@ -39,7 +45,7 @@ async function drawFrame(s, t, fps) {
         media.currentTime = seek
       })
   }
-  paint(window.canvas, s, t, media)
+  paint(window.canvas, s, t, media, chat, stickers)
   return window.canvas.toDataURL('image/jpeg', 0.96).split(',')[1]
 }
 

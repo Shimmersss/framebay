@@ -42,6 +42,11 @@ ASSET_ID = rf"^({ID})?$"
 RATIO = string("画幅", enum=["16:9", "9:16", "1:1"])
 STYLE = string("画面风格", enum=["orbit", "dune", "wave"])
 SCENE = fields({
+    "lesson": fields({
+        "partner": string("双人教学中对方的立绘 ID，仅用于 9:16 对话", pattern=ASSET_ID),
+        "board": string("教学画面重点，留空按台词生成", maxLength=48),
+    }),
+    "chat": string("贴图对话位置。title 是角色名，caption 是台词，asset 只接受图片或留空", enum=["left", "right"]),
     "title": string("标题", maxLength=80),
     "caption": string("字幕", maxLength=200),
     "style": STYLE,
@@ -54,6 +59,7 @@ SCENE = fields({
     "audio": string("旁白音频素材 ID，可留空", pattern=ASSET_ID),
 })
 PROJECT = fields({
+    "chatSubtitles": {"type": "boolean", "description": "对话底部随声字幕，默认开启"},
     "name": string("工程名"),
     "ratio": RATIO,
     "resolution": string("导出清晰度，按画面短边计", enum=["720p", "1080p", "4k"], default="1080p"),
@@ -166,6 +172,9 @@ def validate(value, schema, path="arguments"):
                     raise ToolError(f"{path} 不能为空白")
             elif not re.fullmatch(pattern, value):
                 raise ToolError(f"{path} 必须是有效 ID，不能使用路径或 URL")
+    elif kind == "boolean":
+        if type(value) is not bool:
+            raise ToolError(f"{path} 必须是布尔值")
     elif kind == "number":
         if type(value) not in (int, float) or (isinstance(value, float) and not math.isfinite(value)):
             raise ToolError(f"{path} 必须是有限数字")

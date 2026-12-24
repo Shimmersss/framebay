@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { validate, story, demo, frameSize } from '../web/project.js'
+import { validate, story, demo, frameSize, scene, previousChat, replyScene } from '../web/project.js'
 import { plan } from '../render.mjs'
 import { dep } from '../runtime.mjs'
 
@@ -77,4 +77,29 @@ test('each rate keeps the full length and aligned scene boundaries', () => {
     const delay = Math.round((Math.round(1.33 * fps) * 1000) / fps)
     assert.match(args.join(' '), new RegExp('adelay=' + delay + ':all=1'))
   }
+})
+
+test('sticker chat keeps image layout and audio across project saves', () => {
+  const library = new Map(assets).set('sticker', { kind: 'image' })
+  const line = { chat: 'left', asset: 'sticker', title: '甲', caption: '你会了吗？', audio: 'bg' }
+  const p = validate({ ...demo, scenes: [line] }, library)
+  assert.deepEqual(validate(JSON.parse(JSON.stringify(p)), library), p)
+  for (const [k, v] of Object.entries(line)) assert.equal(p.scenes[0][k], v)
+  for (const chat of [null, false, 'center', ['left']])
+    assert.throws(() => project({ chat }), /对话位置/)
+  for (const asset of ['src', 'bg', 'missing'])
+    assert.throws(() => project({ chat: 'right', asset }))
+  assert.ok(!('chat' in project({}).scenes[0]))
+})
+
+test('replies reuse the other speaker but never their audio or a previous conversation', () => {
+  const a = scene({ chat: 'right', title: '甲', caption: '试一试', asset: 'a', narration: '试一试', audio: 'v' })
+  const b = scene({ chat: 'left', title: '乙', asset: 'b' })
+  const scenes = [a, b, b]
+  assert.deepEqual(replyScene(scenes, 2), scene({ chat: 'right', title: '甲', asset: 'a' }))
+  assert.equal(previousChat(scenes, 1), a)
+  assert.equal(previousChat(scenes, 0), null)
+  assert.equal(previousChat([a, scene()], 1), null)
+  assert.equal(previousChat([scene(), b], 1), null)
+  assert.deepEqual(replyScene([a, scene(), b], 2), scene({ chat: 'right' }))
 })

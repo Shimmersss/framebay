@@ -1,3 +1,5 @@
+import { classroom } from './classroom.js'
+import { cuesFor } from './subtitles.js'
 // All motion is evaluated at an absolute time so seeking and offline rendering agree.
 const tau = Math.PI * 2,
   { sin, cos, PI } = Math
@@ -256,7 +258,124 @@ function lines(c, text = '', size, width, weight) {
   if (line) out.push(line)
   return out
 }
-export function paint(canvas, s, t, media) {
+// History is derived from the timeline. Seeking reconstructs the same scroll position.
+function conversation(c, w, h, s, image, t, chat, stickers = []) {
+  const portrait = h > w
+  const visible = portrait ? 3 : 2
+  const pad = w * 0.047
+  const top = h * 0.115, step = h * 0.675 / visible
+  const history = (chat?.history || []).slice(-visible)
+  const progress = Math.min(1, Math.max(0, t / 0.25))
+  const slide = 1 - Math.pow(1 - progress, 3)
+  const scroll = history.length === visible ? slide : 0
+  c.fillStyle = '#ededed'
+  c.fillRect(0, 0, w, h)
+  c.fillStyle = '#f7f7f7'
+  c.fillRect(0, 0, w, top * 0.88)
+  c.fillStyle = '#d5d5d5'
+  c.fillRect(0, top * 0.88, w, 1.5)
+  c.fillStyle = '#19211f'
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  c.font = '600 32px "PingFang SC",sans-serif'
+  c.fillText(chat?.name || '对话', w / 2, top * 0.44, w * 0.78)
+  c.lineWidth = 3.5
+  c.strokeStyle = '#19211f'
+  c.beginPath()
+  c.moveTo(pad + 12, top * 0.44 - 12)
+  c.lineTo(pad, top * 0.44)
+  c.lineTo(pad + 12, top * 0.44 + 12)
+  c.stroke()
+  for (let j = 0; j < 3; j++) disc(c, w - pad - 12 * j, top * 0.44, 3.8, '#19211f')
+
+  function message(item, sticker, row, current) {
+    const left = item.chat === 'left'
+    const side = left ? 1 : -1
+    const box = Math.min(w * 0.245, step * 0.82)
+    const cx = left ? pad + box / 2 : w - pad - box / 2
+    const edge = cx + side * (box / 2 + 20)
+    const y = top + step * (row + 0.5 - scroll)
+    const name = item.title.trim()
+    const content = item.caption.trim().replace(/\n{3,}/g, '\n\n')
+    const maxWidth = Math.min(680, w - 2 * pad - box - 52)
+    let size = 37, rows
+    do {
+      rows = lines(c, content, size, maxWidth - 46, 500)
+      if (rows.length * size * 1.32 + 48 <= step * 0.9 - 32) break
+      size *= 0.9
+    } while (size > 1)
+    const width = Math.min(maxWidth, Math.max(70, ...rows.map(r => c.measureText(r).width + 46)))
+    const height = Math.max(62, rows.length * size * 1.32 + 36)
+    const x = left ? edge : edge - width
+    const cy = y + (name ? 17 : 0)
+    c.save()
+    if (current) {
+      c.globalAlpha *= 0.15 + 0.85 * slide
+      c.translate(cx - side * 22 * (1 - slide), y + 42 * (1 - slide))
+      const pop = 0.82 + 0.18 * slide + 0.04 * sin(PI * progress)
+      c.scale(pop, pop)
+      c.translate(-cx, -y)
+    }
+    const iw = sticker?.naturalWidth, ih = sticker?.naturalHeight
+    if (iw && ih) {
+      const z = box / Math.max(iw, ih)
+      c.drawImage(sticker, cx - iw * z / 2, y - ih * z / 2, iw * z, ih * z)
+    } else {
+      const r = box * 0.29
+      c.fillStyle = left ? '#ffdfb3' : '#c3dbff'
+      c.beginPath()
+      c.roundRect(cx - r, y - r, r * 2, r * 2, 20)
+      c.fill()
+      c.fillStyle = left ? '#794721' : '#1f4572'
+      c.font = '600 ' + r + 'px "PingFang SC",sans-serif'
+      c.fillText(Array.from(name)[0] || (left ? 'A' : 'B'), cx, y)
+    }
+    c.fillStyle = left ? '#ffffff' : '#95ec69'
+    c.beginPath()
+    c.roundRect(x, cy - height / 2, width, height, 15)
+    c.fill()
+    c.beginPath()
+    c.moveTo(edge + side, cy - 12)
+    c.lineTo(edge - side * 14, cy)
+    c.lineTo(edge + side, cy + 12)
+    c.fill()
+    c.textAlign = 'left'
+    c.font = '500 ' + size + 'px "PingFang SC",sans-serif'
+    c.fillStyle = '#121815'
+    rows.forEach((line, j) => c.fillText(line, x + 23,
+      cy + (j - (rows.length - 1) / 2) * size * 1.32, width - 46))
+    if (name) {
+      c.textAlign = left ? 'left' : 'right'
+      c.fillStyle = '#57615f'
+      c.font = '500 24px "PingFang SC",sans-serif'
+      c.fillText(name, edge, cy - height / 2 - 23, maxWidth)
+    }
+    c.restore()
+  }
+  c.save()
+  c.beginPath()
+  c.rect(0, top - 6, w, step * visible + 12)
+  c.clip()
+  history.forEach((item, row) => message(item, stickers[stickers.length - history.length + row], row, false))
+  message(s, image, history.length, true)
+  c.restore()
+  if (chat?.subtitles === false) return
+  const cue = cuesFor(s, chat?.seconds ?? s.duration).find(v => t >= v.start && t < v.end)
+  if (cue) {
+    const size = portrait ? 35 : 32
+    const rows = lines(c, cue.text, size, w * 0.86, 600)
+    const width = Math.min(w * 0.94, Math.max(...rows.map(l => c.measureText(l).width)) + 48)
+    const cy = h * 0.861, height = rows.length * size * 1.29 + 24
+    c.fillStyle = '#13221fed'
+    c.beginPath()
+    c.roundRect((w - width) / 2, cy - height / 2, width, height, 16)
+    c.fill()
+    c.fillStyle = '#ffffff'
+    rows.forEach((line, j) => c.fillText(line, w / 2,
+      cy + (j - (rows.length - 1) / 2) * size * 1.29, width - 30))
+  }
+}
+export function paint(canvas, s, t, media, chat, stickers) {
   const c = canvas.getContext('2d'),
     w = canvas.width,
     h = canvas.height,
@@ -278,7 +397,11 @@ export function paint(canvas, s, t, media) {
   }
   const mono = s.effect === 'mono',
     warm = s.effect === 'warm'
-  if (media) {
+  if (s.chat) {
+    c.scale(scale, scale)
+    if (s.lesson && chat?.lesson) classroom(c, s, t, media, chat, stickers)
+    else conversation(c, w / scale, h / scale, s, media, t, chat, stickers)
+  } else if (media) {
     const mw = media.videoWidth || media.naturalWidth,
       mh = media.videoHeight || media.naturalHeight
     if (mw && mh) {
@@ -302,7 +425,7 @@ export function paint(canvas, s, t, media) {
     c.fillStyle = '#ff812137'
     c.fillRect(0, 0, w, h)
   }
-  if (s.title || s.caption) {
+  if (!s.chat && (s.title || s.caption)) {
     c.fillStyle = gradient(
       c.createLinearGradient(0, h * 0.33, 0, h),
       '#05061500',

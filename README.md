@@ -1,12 +1,15 @@
-# FrameBay · 视频剪辑工作站
+# FrameBay · 本地视频剪辑工作站
 
-在自己的 Mac 上，用文案生成分镜，搭配动态场景或自有素材，合成中文旁白并导出 MP4。素材、文案和配音都在本机处理，不上传。
+在 macOS 上把文案变成分镜，给每个镜头配音，再导出带字幕的 MP4。支持普通时间线、逐句弹出的贴图对话，以及上方演示、下方对话的竖屏教学模板。
+
+[快速开始](#快速开始) · [双人教学](#双人教学模板) · [音色部署](tts/README.md) · [HTTP API](API.md) · [MCP](mcp/README.md) · [隐私与发布](PRIVACY.md)
 
 ![工作站界面](evidence/desktop.png)
 
 - **文案成片**：粘贴文案，自动拆成镜头，也可同步生成旁白
 - **时间线剪辑**：标题、字幕、画面效果、视频原声、旁白和循环配乐
-- **本地中文配音**：Piper、Qwen3-TTS、IndexTTS 2.0，可选装 7 款原创二次元和 53 款原神角色音色
+- **本地中文配音**：Piper、Qwen3-TTS、IndexTTS 2.0，可选装 7 款原创二次元、53 个原神 VITS 预设及 2 个原神 Spark-TTS 预设
+- **贴图与字幕**：按镜头切换左右角色和消息气泡，支持导出 SRT、WebVTT
 - **导出**：720p、1080p、4K，24、30、60 帧，画幅 16:9、9:16、1:1
 - **代码动效**：用 HTML 和着色器制作片头，见[信号之间](examples/signal/README.md)和[徽标揭示](examples/crest/README.md)
 - **AI 操作**：通过 [HTTP](API.md) 或 [MCP](mcp/README.md) 读写工程、配音和渲染
@@ -20,7 +23,8 @@
 | [API.md](API.md) | HTTP 接口与工程格式 |
 | [mcp/README.md](mcp/README.md) | MCP 接入与调用示例 |
 | [tts/README.md](tts/README.md) | 神经配音的模型、部署和验收 |
-| [WORKLOG.md](WORKLOG.md) | 每次改动和实测记录 |
+| [PRIVACY.md](PRIVACY.md) | 本地数据、分享边界和提交前检查 |
+| [WORKLOG.md](WORKLOG.md) | 版本改动与验证摘要 |
 | [AGENTS.md](AGENTS.md) | AI 助手在本项目中的工作规则 |
 
 ## 代码结构
@@ -35,17 +39,36 @@
 | `examples/` | HyperFrames 片头和配乐源码 |
 | `tests/`、`evidence/` | 自动测试、样片和截图 |
 
-## 在另一台 Mac 上安装
+## 快速开始
 
-仓库不含 `data/`，里面的模型、素材、工程和成片需自行准备或备份。先安装 Node.js ≥ 22.19.0、Python 3、FFmpeg（libx264、AAC）和 Google Chrome，再在克隆目录中执行。第一条会联网安装依赖，并下载两套 Piper 模型。
+| 想先试什么 | 需要准备什么 |
+| --- | --- |
+| 「信号之间」动效模板 | 基础安装即可。三个镜头不依赖用户素材 |
+| 贴图对话 | 可直接输入台词，以首字代替贴图。需要配音时可用 Piper |
+| 双人教学自动配音 | 另备有权使用的立绘和两套 Spark-TTS 角色权重，见[素材配置](docs/duo-lesson.md) |
+| 声音克隆 | 另备 Qwen3 Base、本地推理环境和授权参考音频 |
+
+### 安装与启动
+
+仓库不含 `data/`，里面的模型、素材、工程和成片需自行准备或备份。先安装 Node.js ≥ 22.19.0、Python 3、FFmpeg（libx264、AAC）和 Google Chrome，再执行下列命令。已有仓库可跳过前两行。`npm run setup` 会联网安装依赖并下载两套 Piper 模型。
 
 ```sh
+git clone https://github.com/Shimmersss/framebay.git
+cd framebay
 npm run setup
 npm test
 bash 启动工作站.command
 ```
 
-启动后打开 [http://127.0.0.1:47831](http://127.0.0.1:47831/)。神经配音可选，需要 Apple 芯片，模型体积较大，部署见[适配器说明](tts/README.md)。接入 MCP 客户端时，将 [mcp/mcp.json](mcp/mcp.json) 中的路径改为实际位置。
+启动后打开 [http://127.0.0.1:47831](http://127.0.0.1:47831/)。其他神经配音引擎可选，需要 Apple 芯片，模型体积较大，部署见[适配器说明](tts/README.md)。接入 MCP 客户端时，将 [mcp/mcp.json](mcp/mcp.json) 复制到客户端配置，在副本中填写实际路径。
+
+### 第一次导出
+
+1. 打开「代码动效模板」，选择「信号之间」。确认加载会替换并保存当前工程。已有作品请先下载工程 JSON。
+2. 播放预览。要加旁白，在「AI 配音」选「超文」，点击「为全部文案生成配音」。
+3. 选择清晰度与帧率，点击「导出 MP4」。完成后下载成片，或在 `data/exports/` 中查看。
+
+安装过程需要联网。剪辑和配音在本机执行。接入 AI 客户端前，请先查看[它能读取的数据](PRIVACY.md)。
 
 ## 日常使用
 
@@ -53,7 +76,15 @@ bash 启动工作站.command
 
 代码和 `data/` 可以放在 NAS 上，Node、Chrome、FFmpeg 与语音推理在本机运行。服务只绑定 `127.0.0.1:47831`，请使用上面的地址。工作树里的脚本和 MCP 也会访问这个固定端口，**切换目录无法隔离正在运行的工程**。
 
-### 只读检查
+### 贴图对话
+
+在「镜头 → 画面布局」选「贴图对话 · 左侧」或「右侧」。每句占一个镜头，填写角色名和台词，从已导入的图片里选贴图，建议用透明 PNG。未选图片时显示角色首字。点「添加对方回复」切换方向，沿用本段对方最近的名字和图片。播放与导出时，气泡和本句贴图按镜头开始时间在 0.25 秒内一起弹出。竖屏保留最近三条，横屏和方形保留两条，满屏上推。插入普通镜头即可分段。编辑时停在镜头起点会直接显示展开后的内容。
+
+台词默认同步到旁白，可在「AI 配音」单独改写读法。按角色逐镜选择音色生成，批量配音仍使用同一个音色。台词同步修改时会解除旧配音，素材库保留原音频。升级后须在正常 Mac 会话重新加载工作站后端再编辑，以免旧服务忽略新字段。
+
+时间线「字幕」可切换对话底部字幕，并用 [Subtitle.js](https://github.com/gsantiago/subtitle.js) 下载 SRT 或 WebVTT。对话取旁白，普通镜头取字幕，首选为空时取另一项。按镜头和配音时长对齐，长句内部按字数分配时间，不识别未转写的音轨。从旧版本升级时，先运行 `npm run setup` 更新本机运行库，再重新加载服务。
+
+### 离线测试与服务检查
 
 从项目根目录运行。前三条测试无需主服务，使用本机 FFmpeg 和 ffprobe，在本工作树的 `data/verify-catalog-*`、`data/verify-mcp-catalog-*` 和 `data/verify-reference-*` 保留独立样例，不写当前工程或用户素材库。分别检查模板和配音的 HTTP 处理、分镜、媒体边界与混音计划，以及 MCP 子进程协议、请求构造与参数边界。最后一组命令需要已有服务，正常应各返回 HTTP 200，不打印工程或素材内容。
 
@@ -84,7 +115,7 @@ bash 启动工作站.command
 | 位置 | 内容 |
 | --- | --- |
 | Mac 系统 | Node.js ≥ 22.19.0、npm、可用的 `ffmpeg`（libx264、AAC）与 `ffprobe`、Google Chrome。默认浏览器路径为 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`，可用 `CHROME_PATH` 指定。MCP 用 Python 3 标准库。 |
-| `~/Library/Application Support/FrameBay` | 本机运行目录，可用 `FRAME_RUNTIME` 指定。按 [package.json](package.json) 加载 HyperFrames 0.10.58、puppeteer-core 25.10.0、sherpa-onnx-node 2.0.4、Lucide 0.468.0。 |
+| `~/Library/Application Support/FrameBay` | 本机运行目录，可用 `FRAME_RUNTIME` 指定。按 [package.json](package.json) 加载 HyperFrames 0.10.58、puppeteer-core 25.10.0、sherpa-onnx-node 2.0.4、Lucide 0.468.0、subtitle 4.2.2。 |
 | 项目下的 `data/models/` | 两套 Piper 中文模型，目录名为 `vits-piper-zh_CN-<音色>-medium-int8`，含 ONNX、词典、规则及 `MODEL_CARD`。 |
 | 同一项目下的 `data/` | `project.json` 保存当前工程，缺省显示内置示例。`assets/` 存放导入文件、配音 WAV 和素材元数据，`exports/` 存放按任务 ID 命名的 MP4。整个目录不提交。 |
 
@@ -97,6 +128,7 @@ bash 启动工作站.command
 | 音色 | 用法 |
 | --- | --- |
 | 原创二次元（`original_01` 至 `original_07`） | 樱桃、白露、星璃、月见、初雪、铃音、夜岚。由 Qwen3 Base 读取本地固定样音与转写。 |
+| 原神角色（`spark_paimon`、`spark_furina`） | Spark-TTS 独立中文权重。角色声音商用授权未确认。 |
 | 原神角色（`genshin_00` 至 `genshin_52`） | GenshinVoice VITS，按角色直接生成。角色声音商用授权未确认。 |
 | Piper 超文（默认 `chaowen`）、小雅（`xiao_ya`） | 自然风格，沿用旧工程和配音。 |
 | Qwen3 1.7B CustomVoice 8-bit（`qwen3_narrator`） | 固定中文女声 Serena，选自然、温暖或有张力。0.6B 已移出目录，不会回退。 |
@@ -107,13 +139,32 @@ bash 启动工作站.command
 
 两组预设只需选音色、填文案、调语速，无需再提供参考音频或转写。仓库不包含模型和预设样音，安装脚本只准备 Piper。神经引擎的权重、就绪标记及验收方法见[适配器说明](tts/README.md)。一次只处理一条配音。Piper 子进程限时 90 秒，神经引擎每条默认 900 秒，含首次加载，可用 `FRAMEBAY_TTS_TIMEOUT_SECONDS` 配置。
 
-神经引擎加载后常驻，同一模型连续配音直接复用，原神角色之间共享 VITS，原创音色和自选音色克隆共享 Base。空闲 180 秒（`FRAMEBAY_TTS_IDLE_SECONDS`，0–99999 的整数）、切换到另一模型、合成失败或提交渲染时释放。实测首条约 1–5 分钟，后续每条几秒到半分钟，随文案长度变化。Qwen3 与 IndexTTS 的新配音统一到约 −19 LUFS，接近超文，峰值限制在 −1.5 dBFS。Piper 和已有素材不变。
+神经引擎加载后常驻，同一模型连续配音直接复用，GenshinVoice 预设共享 VITS，Spark-TTS 在切换角色时更换权重，原创音色和自选音色克隆共享 Base。空闲 180 秒（`FRAMEBAY_TTS_IDLE_SECONDS`，0–99999 的整数）、切换到另一模型、合成失败或提交渲染时释放。首次加载包含运行库和权重读取。NAS 上可能超过 5 分钟。Qwen3、GenshinVoice、IndexTTS 和 Piper 均可选用[本机 SSD 副本](tts/README.md#本机-ssd-副本)，后续耗时随文案长度变化。Qwen3 与 IndexTTS 的新配音统一到约 −19 LUFS，接近超文，峰值限制在 −1.5 dBFS。Piper 和已有素材不变。
 
 可在项目根目录用已下载的 Piper 模型做离线回归。以下命令通过生产 HTTP 处理器生成两条真实配音，WAV 和元数据保留在本工作树的 `data/verify-voice-*/data/assets/`，不监听端口，不写当前工程。
 
 ```sh
 FRAMEBAY_VERIFY_PIPER="$PWD/data/models" node --test tests/voice-api.mjs
 ```
+
+## 双人教学模板
+
+> 仓库提供模板代码和示例台词。立绘、原稿、配音和模型由使用者在本机准备。首次使用请看[素材配置与排错](docs/duo-lesson.md)。只有本机登记了完整原稿音轨，才会显示「第一期原稿」。
+
+1. 打开「代码动效模板」，选择「双人教学 · 派蒙与芙宁娜」。选择「第一期原稿」可以复用已验收的配音和专门绘制的小车、曲线与提示卡。新一集点击「清空重写」后粘贴文案，标题选填。
+2. 每行一句，默认从派蒙开始交替。纯文本只有一行时也可以按句号、问号或叹号分句。需要连续说话时写角色名，或用 A、B 代替。竖线后是可选板书，只显示，不念出。长句会拆成同一人的多条消息。
+
+   ```text
+   派蒙：复习时，怎么知道自己真的学会了？
+   芙宁娜：先把书合起来，用自己的话讲一遍。
+   派蒙：那我怎么让人工智能帮我检查呢？
+   芙宁娜：把讲义发给它，让它找出遗漏，再出一道练习题。｜发讲义 → 找遗漏 → 做练习
+   ```
+
+3. 点「生成并导出 MP4」即可按 9:16、1080p、30 帧生成。也可选择「留在时间线预览和编辑」。生成完成会替换并自动保存当前工程，可撤销。停止后不改工程，正在合成的单句会先完成。重试时会复用相同角色、相同文字的自然语速音频。
+4. 时间线上可修改板书和台词，在「AI 配音」中重新生成单句，或点「修改全片文案与配音」。新文案通过本地排版规则生成提问、举例、步骤和重点卡片，不会为任意题目绘制专属动画。原稿的配乐与提示音有固定节奏，只在完整原稿中自动使用。新稿可在「混音」里选配乐。
+
+每份文案最多 4800 字，拆分后最多 60 条，每条最多 26 个字符，工程不超过 10 分钟。生成新稿需要本机素材库中的双人立绘和 Spark-TTS 的 `spark_paimon`、`spark_furina` 预设。模型缺失时不会自动换音色。迁移时请备份 `data/assets/` 中的媒体及配套 JSON，另行准备模型。静态角色素材和声音的商业使用授权需另行确认。
 
 ## 无素材动效模板
 
@@ -175,7 +226,7 @@ bash hyperframes.sh examples/signal data/signal-demo.mp4
 
 [包装脚本](hyperframes.sh) 接受作品目录、相对输出路径和可选帧率（默认 24），禁用遥测及更新检查，以单 worker 渲染，再调用 [import.mjs](import.mjs) 上传到本机素材库。刷新网页后可选用该视频。省略输出路径会指向已收录的 `evidence/信号之间.mp4`，复测请另取文件名。[示例说明](examples/signal/README.md) 另有只渲染、不导入的 30 fps 命令。[徽标揭示](examples/crest/README.md) 是 14 秒、1080p60 的校徽片头样片。
 
-## 既有验收证据（03edb2c）
+## 演示样片与验证记录
 
 | 证据 | 可核对内容 |
 | --- | --- |
@@ -194,13 +245,17 @@ for file in evidence/*.mp4; do
 done
 ```
 
-## 首版边界
+## 格式与限制
 
 - 一个当前工程，按镜头顺序剪辑。带配音的镜头需先解除配音再分割。每段 0.5–60 秒，1–60 镜，总计不超过 600 秒。分镜输入最多 4800 字，每句最多 200 字，单镜标题 80 字、字幕 200 字、旁白 300 字。
 - 图片支持 JPG、PNG、WebP，音频支持 MP3、WAV、M4A、AAC、OGG。视频支持 MP4、MOV、WebM 容器，服务检查 H.264、VP8、VP9、AV1 编码，预览和渲染还依赖 Chrome 解码。单文件上限 2 GiB。
 - 预览上方可选导出清晰度 720p、1080p、4K（画面短边 720、1080、2160 像素）和帧率 24、30、60，随工程保存，默认 1080p 30 帧，旧工程同样按默认导出。成片为 H.264、BT.709 有限范围。代码动画和文字按目标尺寸重绘，导入的图片和视频受原始分辨率与帧率限制。预览固定 720p。Chrome 逐帧绘制，FFmpeg 混合视频原声、旁白和循环配乐。配音一次一个请求，渲染串行，运行中和排队合计最多 4 个。任务状态只在内存中，重启后需到 `data/exports/` 查找已有文件。
 
-## GitHub 选型与授权提示
+## 项目与第三方资源
+
+本仓库尚未指定项目许可证。第三方依赖、模型、角色形象和声音各有使用条件。音色目录只提供预设标识和配置，仓库没有附带角色立绘、角色录音、模型权重或个人工程。
+
+### 依赖与选型
 
 | 官方项目 | 本版用途或调研结论 |
 | --- | --- |

@@ -66,6 +66,10 @@ class Jobs(unittest.TestCase):
                 self.job("qwen3_clone", **changes)
 
     def test_fixed_voices_cannot_supply_paths_or_override_the_speaker(self):
+        self.assertEqual(self.job("spark", preset="spark_furina")["speaker"], "芙宁娜")
+        self.assertEqual(self.job("spark", preset="spark_paimon")["speaker"], "派蒙")
+        with self.assertRaises(ValueError):
+            self.job("spark", preset="genshin_00")
         self.assertEqual(self.job("genshin", preset="genshin_00")["speakerId"], 0)
         self.assertEqual(self.job("genshin", preset="genshin_52")["speakerId"], 52)
         for patch in ({"preset": "genshin_53"}, {"preset": "../genshin_00"}, {"preset": "original_01"},

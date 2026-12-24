@@ -1,5 +1,7 @@
 """Local VITS inference. Only import the installed model code in this worker."""
 import json
+import os
+from pathlib import Path
 import re
 import shutil
 import sys
@@ -8,7 +10,14 @@ import sys
 class GenshinEngine:
     def __init__(self, home, publish):
         root = home.parent / "GenshinVoice"
-        sys.path[:0] = [str(root), str(root / "local-packages")]
+        from local_runtime import LOCAL, local_model
+        packages = root / "local-packages"
+        if Path(sys.prefix) == LOCAL / "venv":
+            root = local_model(root)
+            packages = LOCAL / "genshin-packages"
+        if os.getenv("FRAMEBAY_TTS_TRACE") == "1":
+            print(f"weights={root}", file=sys.stderr, flush=True)
+        sys.path[:0] = [str(root), str(packages)]
         import torch
         from models import SynthesizerTrn
         from text.symbols import symbols

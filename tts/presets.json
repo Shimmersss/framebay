@@ -6,6 +6,8 @@
   "original_05": {"label": "初雪", "tag": "轻柔治愈", "engine": "qwen3"},
   "original_06": {"label": "铃音", "tag": "俏皮傲娇", "engine": "qwen3"},
   "original_07": {"label": "夜岚", "tag": "冷峻少年", "engine": "qwen3"},
+  "spark_paimon": {"label": "派蒙", "engine": "spark", "tag": "Spark-TTS"},
+  "spark_furina": {"label": "芙宁娜", "engine": "spark", "tag": "Spark-TTS"},
   "genshin_00": {"label": "派蒙", "speakerId": 0, "engine": "genshin"},
   "genshin_01": {"label": "凯亚", "speakerId": 1, "engine": "genshin"},
   "genshin_02": {"label": "安柏", "speakerId": 2, "engine": "genshin"},

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { dep, chrome } from './runtime.mjs'
-import { frameSize } from './web/project.js'
+import { frameSize, chatFrame, chatImageIds } from './web/project.js'
 // Quantize the absolute scene boundaries once, then use the same clock for sound and video.
 export function plan(p, assets) {
   const { fps } = p
@@ -59,7 +59,7 @@ export function plan(p, assets) {
       tracks.join('') +
         'amix=inputs=' +
         tracks.length +
-        ':normalize=0,alimiter=limit=0.95:latency=1,apad,atrim=duration=' +
+        ':normalize=0,alimiter=limit=0.76:level=false:latency=1,apad,atrim=duration=' +
         duration +
         '[mix]',
     )
@@ -144,7 +144,11 @@ export async function render(p, assets, origin, file, job) {
       if (!enc.stdin.destroyed) enc.stdin.destroy()
     })
     for (const [i, s] of p.scenes.entries()) {
-      await page.evaluate((a) => window.openMedia(a), assets.get(s.asset))
+      const chat = chatFrame(p, i, assets)
+      await page.evaluate(
+        (a, context, images) => window.openMedia(a, context, images),
+        assets.get(s.asset), chat, chatImageIds(s, chat).map(id => assets.get(id)),
+      )
       for (let j = 0; j < counts[i]; j++) {
         const data = await page.evaluate(
           async (s, t, fps) => window.drawFrame(s, t, fps),

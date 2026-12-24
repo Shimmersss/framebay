@@ -4,13 +4,13 @@
 
 ## 接入客户端
 
-- **接入客户端**　将 [mcp.json](mcp.json) 中的 `video-workstation` 条目加入本机 MCP 客户端的 `mcpServers`，并把路径改为 `mcp/server.py` 的实际绝对路径。
+- **接入客户端**　将 [mcp.json](mcp.json) 中的 `video-workstation` 条目加入本机 MCP 客户端的 `mcpServers`，仅在客户端副本中把路径改为 `mcp/server.py` 的实际绝对路径。
 - **审查分支运行**　在当前工作树根目录直接执行 `python3 -I -B mcp/server.py`，无需加载交付配置。进程会等待 stdin 输入，不显示提示符。可用下方的[无主服务检查](#无主服务检查)验证。
 - **迁移部署**　将客户端配置中 `video-workstation.args` 的最后一项替换为新部署目录下 `mcp/server.py` 的绝对路径，保留 `-I` 和 `-B`。如果客户端的 PATH 找不到 `python3`，可将 `command` 改成本机解释器的绝对路径。
 
 客户端应通过 stdio 启动进程。每行收发一个 UTF-8 JSON-RPC 消息，stdout 只输出协议响应，诊断走 stderr，关闭 stdin 即退出。支持协商 `2025-11-25`、`2025-06-18`、`2025-03-26` 和 `2024-11-05`。未知版本回复 `2025-11-25`。协议参考 [MCP 生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、[stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 和 [工具](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)。
 
-所有业务请求都直连 `http://127.0.0.1:47831`。无法配置其他目标，不读取环境代理，不跟随重定向，不接受上传、下载或本地文件路径。返回主服务的素材及成片元数据，并为音频附本机试听链接。工程和文案会通过 stdio 返回给调用方，请使用可信的本地客户端。
+所有业务请求都直连 `http://127.0.0.1:47831`。无法配置其他目标，不读取环境代理，不跟随重定向，不接受上传、下载或本地文件路径。返回主服务的素材及成片元数据，并为音频附本机试听链接。工程、素材名和部分音轨的完整台词会通过 stdio 返回给调用方。连接前请检查[数据边界](../PRIVACY.md)，仅使用可信的本地客户端。
 
 ## 工具与参数
 
@@ -28,7 +28,9 @@
 | `submit_render` | 完整工程 | POST /api/render，提交后返回任务 `id` 和 `status` |
 | `get_job` | 必填任务 `id` | GET /api/jobs/{id}，返回 `progress` 和 `status` |
 
-工程必填 `name`、`ratio`、`scenes`。画幅为 `16:9`、`9:16` 或 `1:1`。可选 `resolution` 为 `720p`、`1080p`（默认）或 `4k`，`fps` 为 24、30（默认）或 60。风格为 `orbit`、`dune` 或 `wave`。最多 60 个镜头，每段 0.5 至 60 秒，总计不超过 600 秒。代理检查已填写的时长之和，省略的 `duration` 由主服务处理。素材和任务 ID 允许 ASCII 字母、数字、下划线、连字符、波浪号及非首位的点。素材 ID 可以留空。不要将素材 `url` 填入 ID 字段。
+双人教学模板 `duo-lesson` 的目录示例不带本地媒体。9:16 对话镜头可以包含 `lesson`，其中 `partner` 为对方图片素材 ID，`board` 为最长 48 字的可选板书。当前说话者立绘填 `asset`，左侧派蒙用 `spark_paimon`，右侧芙宁娜用 `spark_furina`。网页会自动匹配立绘和逐句配音。通过 MCP 直接保存时需自行填入已登记素材 ID。
+
+工程可选布尔值 `chatSubtitles` 开关对话字幕。镜头可选 `chat` 为 `left` 或 `right`，角色名填 title，台词填 caption，贴图填图片 asset。工程必填 `name`、`ratio`、`scenes`。画幅为 `16:9`、`9:16` 或 `1:1`。可选 `resolution` 为 `720p`、`1080p`（默认）或 `4k`，`fps` 为 24、30（默认）或 60。风格为 `orbit`、`dune` 或 `wave`。最多 60 个镜头，每段 0.5 至 60 秒，总计不超过 600 秒。代理检查已填写的时长之和，省略的 `duration` 由主服务处理。素材和任务 ID 允许 ASCII 字母、数字、下划线、连字符、波浪号及非首位的点。素材 ID 可以留空。不要将素材 `url` 填入 ID 字段。
 
 配音前用已初始化的客户端查询音色。
 
@@ -36,7 +38,7 @@
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"list_voices","arguments":{}}}
 ```
 
-按 `category` 分组。预设可通过 `sampleUrl` 在本机试听。原创二次元（`original_01` 至 `original_07`）和原神角色（`genshin_00` 至 `genshin_52`）仅支持自然风格，无需参考参数。角色声音商用授权未确认。
+按 `category` 分组。预设可通过 `sampleUrl` 在本机试听。原创二次元（`original_01` 至 `original_07`）和原神角色（`genshin_00` 至 `genshin_52`、`spark_paimon`、`spark_furina`）仅支持自然风格，无需参考参数。角色声音商用授权未确认。
 
 从 `voices` 选择 `available:true` 的条目，将其 `id` 传给 `voice`。未就绪时查看 `reason`，向用户说明 `version` 和 `license`。只提交该音色 `styles` 内的 ID，中文名见 `styleLabels`。默认 Piper 超文 `chaowen`，另有小雅 `xiao_ya`，均只支持 `neutral`（自然）。
 

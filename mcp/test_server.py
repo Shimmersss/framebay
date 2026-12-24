@@ -81,8 +81,13 @@ class StdioTests(unittest.TestCase):
         self.assertFalse(scenes["items"]["additionalProperties"])
         self.assertEqual(set(scenes["items"]["properties"]), {
             "title", "caption", "style", "effect", "duration", "asset",
-            "start", "volume", "narration", "audio",
+            "start", "volume", "narration", "audio", "chat", "lesson",
         })
+        lesson = scenes["items"]["properties"]["lesson"]
+        self.assertEqual(set(lesson["properties"]), {"partner", "board"})
+        self.assertFalse(lesson["additionalProperties"])
+        self.assertEqual(lesson["properties"]["board"]["maxLength"], 48)
+        self.assertEqual(scenes["items"]["properties"]["chat"]["enum"], ["left", "right"])
         voice = schemas["synthesize_voice"]
         self.assertEqual(voice["required"], ["text"])
         params = voice["properties"]
@@ -91,7 +96,7 @@ class StdioTests(unittest.TestCase):
         self.assertEqual(params["voice"]["default"], "chaowen")
         self.assertEqual(params["voice"]["enum"],
                          ["chaowen", "xiao_ya", "qwen3_narrator", "qwen3_clone", "indextts_narrator", *server.PRESETS])
-        self.assertEqual(len(server.PRESETS), 60)
+        self.assertEqual(len(server.PRESETS), 62)
         self.assertIn("3–15", params["referenceAssetId"]["description"])
         self.assertEqual(params["referenceText"]["maxLength"], 300)
         clone, refs = voice["allOf"]
@@ -192,6 +197,9 @@ class RequestTests(unittest.TestCase):
         project = {"name": "片", "ratio": "9:16", "scenes": [{"duration": 10}] * 60}
         for name in ("submit_render", "save_project"):
             server.prepare_request(name, project)
+            server.prepare_request(name, dict(project, chatSubtitles=False))
+            with self.assertRaises(server.ToolError):
+                server.prepare_request(name, dict(project, chatSubtitles=1))
             server.prepare_request(name, dict(project, scenes=[{}, {"duration": 0.5, "audio": ""}]))
             for scenes in ([{}] * 61, [{"duration": 60}] * 10 + [{"duration": 0.5}],
                            [{"duration": 60.1}], [{"duration": 0.49}], [{"duration": True}],

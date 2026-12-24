@@ -327,7 +327,15 @@ test('preset routes only expose registered WAVs and keep internal speaker parame
   assert.equal(signature, 'RIFF')
   assert.equal(fs.existsSync('data/assets'), false)
   assert.equal(voices.filter((v) => v.category === '原创二次元').length, 7)
-  assert.equal(voices.filter((v) => v.category === '原神角色').length, 53)
+  assert.equal(voices.filter((v) => v.category === '原神角色').length, 55)
+  assert.equal(voices.filter(v => v.engine === 'genshin').length, 53)
+  for (const id of ['spark_paimon', 'spark_furina']) {
+    const v = voices.find(item => item.id === id)
+    const { job, worker } = voiceWorkerInput(v, {text: line}, 'out.wav')
+    assert.equal(worker, 'spark')
+    assert.equal(job.preset, id)
+    assert.equal(v.available, false)
+  }
   for (const [v, worker] of [[original, 'qwen3_clone'], [role, 'genshin']]) {
     const { args, job } = voiceWorkerInput(v, { text: line }, 'out.wav')
     assert.equal(job.preset, v.id)

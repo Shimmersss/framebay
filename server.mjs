@@ -1,4 +1,6 @@
+import { lessonAudio } from './lesson-audio.mjs'
 import http from 'node:http'
+import { homedir } from 'node:os'
 import fs from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { execFile, spawn } from 'node:child_process'
@@ -6,7 +8,8 @@ import { promisify } from 'node:util'
 import { randomUUID, createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { extname, join, resolve } from 'node:path'
-import { runtime } from './runtime.mjs'
+import { subtitleNodes } from './web/subtitles.js'
+import { dep, runtime } from './runtime.mjs'
 import { render } from './render.mjs'
 import { validate, demo, story, str, num, check } from './web/project.js'
 import presets from './tts/presets.json' with { type: 'json' }
@@ -132,9 +135,9 @@ const voices = [
     license: '受 bilibili 模型许可约束，商用需复核。', supportsReference: true },
   ...Object.entries(presets).map(([id, preset]) => ({
     id, label: preset.label, tag: preset.tag, engine: preset.engine,
-    category: preset.engine === 'genshin' ? '原神角色' : '原创二次元',
-    version: preset.engine === 'genshin' ? 'VITS · G_809000' : 'Qwen3 Base · 1.7B 8-bit',
-    license: preset.engine === 'genshin' ? '角色声音商用授权未确认，商用前请复核。' : 'Apache-2.0',
+    category: preset.engine !== 'qwen3' ? '原神角色' : '原创二次元',
+    version: preset.engine === 'spark' ? 'Spark-TTS · 0.5B' : preset.engine === 'genshin' ? 'VITS · G_809000' : 'Qwen3 Base · 1.7B 8-bit',
+    license: preset.engine !== 'qwen3' ? '角色声音商用授权未确认，商用前请复核。' : 'Apache-2.0',
   })),
 ].map((voice) => ({
   category: '常用配音', supportsReference: false, requiresReference: false, requiresReferenceText: false, ...voice,
@@ -257,11 +260,28 @@ async function genshinReason() {
   }
 }
 
+async function sparkReason(id) {
+  const root = join(homedir(), 'Library/Application Support/FrameBay/tts-v1')
+  if (process.env.FRAMEBAY_TTS_LOCAL === '0') return '本机模型已禁用'
+  try {
+    await requireFile(python, fs.constants.X_OK)
+    await requireFile(join(root, 'venv/bin/python3'), fs.constants.X_OK)
+    await requireWeights('tts', ['spark_voice.py', 'synthesize.py', 'local_runtime.py'])
+    const folder = 'spark-zh/' + presets[id].label
+    await requireWeights(root, ['spark.ready', 'spark-zh/BiCodec/config.yaml',
+      'spark-zh/BiCodec/model.safetensors', folder + '/model.safetensors',
+      folder + '/config.json', folder + '/tokenizer.json', folder + '/tokenizer_config.json'])
+    return ''
+  } catch {
+    return '缺少本机 Spark-TTS 角色权重、解码器或验收记录'
+  }
+}
+
 const baseVoice = voices.find((v) => v.id === 'qwen3_clone')
 async function presetDetails(voice, engineReason) {
   const { id, engine } = voice
   const sample = await presetFile(id, '.wav')
-  let reason = await engineReason
+  let reason = engine === 'spark' ? await sparkReason(id) : await engineReason
   if (engine === 'qwen3' && (!sample || !await presetFile(id, '.txt')))
     reason = '缺少原创音色样本或转写'
   return { ...voice, reason, available: !reason, styles: ['neutral'],
@@ -331,7 +351,7 @@ export function voiceWorkerInput(selected, input, file, reference) {
   const job = { text, style, speed, output: resolve(file) }
   if (Object.hasOwn(presets, selected.id)) {
     job.preset = selected.id
-    const worker = selected.engine === 'genshin' ? 'genshin' : 'qwen3_clone'
+    const worker = selected.engine === 'qwen3' ? 'qwen3_clone' : selected.engine
     return { args: [synthesize, '--voice', worker, '--serve'], job, worker }
   }
   if (reference) job.referenceAudio = reference
@@ -356,7 +376,7 @@ function piperVoice(args, stdin) {
 const voiceWorker = createVoiceWorker()
 let activeVoice = false,
   queue = Promise.resolve()
-async function voice(input) {
+export async function voice(input) {
   check(
     input &&
       typeof input === 'object' &&
@@ -368,7 +388,7 @@ async function voice(input) {
   )
   const selected = voices.find((v) => v.id === (input.voice === undefined ? 'chaowen' : input.voice))
   check(selected, '需要有效的音色')
-  const engine = { piper: 'Piper', qwen3: 'Qwen3', indextts: 'IndexTTS', genshin: 'GenshinVoice' }[selected.engine]
+  const engine = { piper: 'Piper', qwen3: 'Qwen3', indextts: 'IndexTTS', genshin: 'GenshinVoice', spark: 'Spark-TTS' }[selected.engine]
   try {
     return await synthesizeVoice(selected, input)
   } catch (error) {
@@ -396,7 +416,8 @@ async function synthesizeVoice(selected, input) {
   try {
     const reference = referenceAssetId === undefined ? null : await referenceFile(referenceAssetId)
     const { styles, available, reason } = Object.hasOwn(presets, selected.id)
-      ? await presetDetails(selected, selected.engine === 'genshin' ? genshinReason() : voiceDetails(baseVoice).then((v) => v.reason))
+      ? await presetDetails(selected, selected.engine === 'genshin' ? genshinReason()
+        : selected.engine === 'qwen3' ? voiceDetails(baseVoice).then((v) => v.reason) : undefined)
       : await voiceDetails(selected)
     check(available, '未就绪，' + reason)
     check(styles.includes(style), '不支持此配音风格')
@@ -410,6 +431,8 @@ async function synthesizeVoice(selected, input) {
     check(result !== 'timeout', '配音超时')
     check(result === 'done', selected.version + ' 配音失败，请检查模型与工作站日志')
     const { name, ...metadata } = voiceAsset(selected, style, text, referenceAssetId)
+    if (selected.engine === 'spark' && speed === 1)
+      Object.assign(metadata, await lessonAudio(file, text))
     return await register(id, file, name, metadata)
   } finally {
     activeVoice = false
@@ -495,6 +518,14 @@ export const server = http.createServer(async (req, res) => {
       }
       save(projectFile, p)
       return json(p)
+    }
+    if (key === 'POST /api/subtitles') {
+      const { project, format } = await body(req)
+      check(['srt', 'vtt'].includes(format), '请选择 SRT 或 WebVTT')
+      const nodes = subtitleNodes(validate(project, assets), assets)
+      check(nodes.length, '请先填写字幕或旁白')
+      if (format === 'vtt') nodes.unshift({ type: 'header', data: 'WEBVTT' })
+      return json({ text: dep('subtitle').stringifySync(nodes, { format: format === 'srt' ? 'SRT' : 'WebVTT' }) })
     }
     if (key === 'POST /api/story') return json(story(await body(req)))
     if (key === 'POST /api/voice') return json(await voice(await body(req)))
