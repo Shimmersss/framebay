@@ -8,6 +8,7 @@
 | --- | --- |
 | `data/project.json` 和手动下载的工程 JSON | 工程名、台词、板书、旁白、素材 ID 和剪辑参数 |
 | `data/assets/` | 导入文件、参考人声、生成的配音、素材名、逐句台词和原稿元数据 |
+| `data/library.json` | 本地素材包绝对路径、文件名、来源链接、检索词、许可说明和校验值。分享代码时请保留在本机 |
 | `data/exports/`、下载目录 | 成片、字幕和编辑后导出的文件 |
 | `data/tts/`、`data/models/`、`data/GenshinVoice/` | 模型、参考音频、转写、配置、环境和验收记录 |
 | `~/Library/Application Support/FrameBay/` | 运行依赖、可选的本机模型和校验清单。清单可能包含绝对路径 |

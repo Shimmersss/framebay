@@ -77,6 +77,7 @@ test('waveform audio is fetched for generated assets and both historical Piper p
   const eligible = [
     { engine: 'piper', voiceId: 'chaowen' },
     { engine: 'genshin', voiceId: 'genshin_52' },
+    { engine: 'mambo', voiceId: 'mambo_zh' },
     { engine: 'qwen3', voiceId: 'original_07' },
     { engine: 'Piper', voiceId: 'xiao_ya' },
     { engine: 'qwen3', voiceId: 'qwen3_narrator' },

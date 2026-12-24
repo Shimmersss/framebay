@@ -1,3 +1,4 @@
+import { diagram } from './diagrams.js'
 import { classroom } from './classroom.js'
 import { cuesFor } from './subtitles.js'
 // All motion is evaluated at an absolute time so seeking and offline rendering agree.
@@ -316,7 +317,7 @@ function conversation(c, w, h, s, image, t, chat, stickers = []) {
       c.scale(pop, pop)
       c.translate(-cx, -y)
     }
-    const iw = sticker?.naturalWidth, ih = sticker?.naturalHeight
+    const iw = sticker?.naturalWidth ?? sticker?.width, ih = sticker?.naturalHeight ?? sticker?.height
     if (iw && ih) {
       const z = box / Math.max(iw, ih)
       c.drawImage(sticker, cx - iw * z / 2, y - ih * z / 2, iw * z, ih * z)
@@ -397,13 +398,16 @@ export function paint(canvas, s, t, media, chat, stickers) {
   }
   const mono = s.effect === 'mono',
     warm = s.effect === 'warm'
-  if (s.chat) {
+  if (s.teach) {
+    c.scale(scale, scale)
+    diagram(c, s, t, media, chat, stickers)
+  } else if (s.chat) {
     c.scale(scale, scale)
     if (s.lesson && chat?.lesson) classroom(c, s, t, media, chat, stickers)
     else conversation(c, w / scale, h / scale, s, media, t, chat, stickers)
   } else if (media) {
-    const mw = media.videoWidth || media.naturalWidth,
-      mh = media.videoHeight || media.naturalHeight
+    const mw = media.videoWidth || media.naturalWidth || media.width,
+      mh = media.videoHeight || media.naturalHeight || media.height
     if (mw && mh) {
       const z = Math.max(w / mw, h / mh)
       c.drawImage(media, (w - mw * z) / 2, (h - mh * z) / 2, mw * z, mh * z)
@@ -425,7 +429,7 @@ export function paint(canvas, s, t, media, chat, stickers) {
     c.fillStyle = '#ff812137'
     c.fillRect(0, 0, w, h)
   }
-  if (!s.chat && (s.title || s.caption)) {
+  if (!s.chat && !s.teach && (s.title || s.caption)) {
     c.fillStyle = gradient(
       c.createLinearGradient(0, h * 0.33, 0, h),
       '#05061500',

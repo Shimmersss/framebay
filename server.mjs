@@ -1,3 +1,4 @@
+import { collection, locate, include } from './library.mjs'
 import { lessonAudio } from './lesson-audio.mjs'
 import http from 'node:http'
 import { homedir } from 'node:os'
@@ -13,6 +14,7 @@ import { dep, runtime } from './runtime.mjs'
 import { render } from './render.mjs'
 import { validate, demo, story, str, num, check } from './web/project.js'
 import presets from './tts/presets.json' with { type: 'json' }
+import mamboFiles from './tts/mambo-files.json' with { type: 'json' }
 import catalog from './tts/catalog.json' with { type: 'json' }
 import { listProjectTemplates } from './templates.mjs'
 import { createVoiceWorker } from './voice-worker.mjs'
@@ -28,6 +30,7 @@ const formats = {
   '.webm': 'video/webm',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
   '.png': 'image/png',
   '.webp': 'image/webp',
   '.mp3': 'audio/mpeg',
@@ -53,7 +56,7 @@ function serve(req, res, file) {
   let start = 0,
     end = size - 1
   const headers = {
-    'Content-Type': types[extname(file)] || 'application/octet-stream',
+    'Content-Type': types[extname(file).toLowerCase()] || 'application/octet-stream',
     'Accept-Ranges': 'bytes',
     'Cache-Control': file.startsWith('data/')
       ? 'private, max-age=86400'
@@ -78,7 +81,7 @@ function serve(req, res, file) {
   res.on('close', () => stream.destroy())
   stream.on('error', () => res.destroy()).pipe(res)
 }
-async function register(id, file, name, voiceInfo) {
+async function register(id, file, name, metadata) {
   const kind = formats[extname(file)].split('/')[0]
   let info
   try {
@@ -90,11 +93,11 @@ async function register(id, file, name, voiceInfo) {
         '-protocol_whitelist',
         'file',
         '-format_whitelist',
-        voiceInfo
-          ? 'wav'
-          : 'mov,matroska,webm,wav,ogg,mp3,aac,image2,jpeg_pipe,png_pipe,webp_pipe',
+        !metadata || metadata.libraryId
+          ? 'mov,matroska,webm,wav,ogg,mp3,aac,image2,jpeg_pipe,png_pipe,webp_pipe,gif'
+          : 'wav',
         '-show_entries',
-        'stream=codec_type,codec_name,width,height:format=duration',
+        'stream=codec_type,codec_name,width,height:format=duration'+(file.endsWith('.gif')?':frame=duration_time':''),
         '-of',
         'json',
         file,
@@ -116,7 +119,11 @@ async function register(id, file, name, voiceInfo) {
   const duration =
     kind === 'image' ? 0 : num(Number(info.format.duration), 0.01, 86400)
   const a = {
-    id, name, kind, duration, url: '/assets/' + id, file, sound, ...voiceInfo,
+    id, name, kind, duration, url: '/assets/' + id, file, sound, ...metadata,
+  }
+  if (file.endsWith('.gif')) {
+    check(video.codec_name==='gif' && info.frames?.length, '无法解码 GIF')
+    a.gifDelays = info.frames.map(f=>Math.max(10,Math.round(Number(f.duration_time)*1000)||100))
   }
   save('data/assets/' + id + '.json', a)
   assets.set(id, a)
@@ -135,8 +142,9 @@ const voices = [
     license: '受 bilibili 模型许可约束，商用需复核。', supportsReference: true },
   ...Object.entries(presets).map(([id, preset]) => ({
     id, label: preset.label, tag: preset.tag, engine: preset.engine,
-    category: preset.engine !== 'qwen3' ? '原神角色' : '原创二次元',
-    version: preset.engine === 'spark' ? 'Spark-TTS · 0.5B' : preset.engine === 'genshin' ? 'VITS · G_809000' : 'Qwen3 Base · 1.7B 8-bit',
+    category: preset.engine === 'mambo' ? '热门配音' : preset.engine !== 'qwen3' ? '原神角色' : '原创二次元',
+    version: { mambo: 'GPT-SoVITS v2', spark: 'Spark-TTS · 0.5B', genshin: 'VITS · G_809000',
+      qwen3: 'Qwen3 Base · 1.7B 8-bit' }[preset.engine],
     license: preset.engine !== 'qwen3' ? '角色声音商用授权未确认，商用前请复核。' : 'Apache-2.0',
   })),
 ].map((voice) => ({
@@ -277,11 +285,28 @@ async function sparkReason(id) {
   }
 }
 
+async function mamboReason() {
+  if (process.env.FRAMEBAY_TTS_LOCAL === '0') return '本机模型已禁用'
+  const root = join(homedir(), 'Library/Application Support/FrameBay/tts-v1/mambo')
+  try {
+    await requireFile(python, fs.constants.X_OK)
+    await requireFile(join(root, 'venv/bin/python3'), fs.constants.X_OK)
+    await requireWeights('tts', ['mambo.py', 'synthesize.py', 'local_runtime.py'])
+    await requireWeights(root, ['mambo.ready', 'runtime/GPT-SoVITS/GPT_SoVITS/TTS_infer_pack/TTS.py',
+      'nltk_data/corpora/cmudict.zip', 'nltk_data/taggers/averaged_perceptron_tagger.zip',
+      'nltk_data/taggers/averaged_perceptron_tagger_eng.zip', ...Object.keys(mamboFiles)])
+    return ''
+  } catch {
+    return '缺少本机曼波权重、GPT-SoVITS 环境或验收记录'
+  }
+}
+
 const baseVoice = voices.find((v) => v.id === 'qwen3_clone')
 async function presetDetails(voice, engineReason) {
   const { id, engine } = voice
   const sample = await presetFile(id, '.wav')
-  let reason = engine === 'spark' ? await sparkReason(id) : await engineReason
+  let reason = engine === 'spark' ? await sparkReason(id)
+    : engine === 'mambo' ? await mamboReason() : await engineReason
   if (engine === 'qwen3' && (!sample || !await presetFile(id, '.txt')))
     reason = '缺少原创音色样本或转写'
   return { ...voice, reason, available: !reason, styles: ['neutral'],
@@ -388,7 +413,7 @@ export async function voice(input) {
   )
   const selected = voices.find((v) => v.id === (input.voice === undefined ? 'chaowen' : input.voice))
   check(selected, '需要有效的音色')
-  const engine = { piper: 'Piper', qwen3: 'Qwen3', indextts: 'IndexTTS', genshin: 'GenshinVoice', spark: 'Spark-TTS' }[selected.engine]
+  const engine = { piper: 'Piper', qwen3: 'Qwen3', indextts: 'IndexTTS', genshin: 'GenshinVoice', spark: 'Spark-TTS', mambo: 'GPT-SoVITS' }[selected.engine]
   try {
     return await synthesizeVoice(selected, input)
   } catch (error) {
@@ -475,6 +500,7 @@ async function body(req) {
   }
   return JSON.parse(Buffer.concat(buf))
 }
+export const importFromLibrary = id => include(id, assets, register)
 export const server = http.createServer(async (req, res) => {
   const json = (v, status = 200) => {
     res.writeHead(status, {
@@ -535,6 +561,14 @@ export const server = http.createServer(async (req, res) => {
       const job = jobs.get(path.slice(10))
       if (job) return json(job)
     }
+    if (key === 'GET /api/library') return json(collection(url.searchParams))
+    if (key === 'POST /api/library/import') {
+      const {id} = await body(req)
+      check(typeof id==='string' && /^[a-f0-9]{64}$/.test(id), '请选择素材库中的文件')
+      return json(await importFromLibrary(id))
+    }
+    if (['GET','HEAD'].includes(req.method) && path.startsWith('/library/'))
+      return serve(req,res,locate(path.slice(9)).file)
     if (key === 'GET /api/assets')
       return json({ assets: [...assets.values()].reverse() })
     if (key === 'POST /api/assets') {
@@ -543,7 +577,7 @@ export const server = http.createServer(async (req, res) => {
         id = randomUUID()
       check(
         Object.hasOwn(formats, ext),
-        '支持 MP4、MOV、WebM、PNG、JPG、WebP 以及常用音频',
+        '支持 MP4、MOV、WebM、GIF、PNG、JPG、WebP 以及常用音频',
       )
       num(Number(req.headers['content-length']), 1, 2 ** 31)
       const file = 'data/assets/' + id + ext

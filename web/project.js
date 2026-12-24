@@ -1,3 +1,4 @@
+import { teaching } from './teaching.js'
 export const ratios = ['16:9', '9:16', '1:1']
 // Pixels on the short side of the frame.
 export const resolutions = { '720p': 720, '1080p': 1080, '4k': 2160 }
@@ -115,6 +116,21 @@ export function validate(p, assets) {
       check(['left', 'right'].includes(s.chat), '对话位置须为 left 或 right')
       check(!asset || a.kind === 'image', '对话贴图只能选择图片')
     }
+    let teach
+    if (s.teach !== undefined) {
+      check(!s.chat && p.ratio==='9:16', '教学图示需要 9:16 非对话镜头')
+      teach = teaching(s.teach)
+      if (s.teach.reactions !== undefined) {
+        const ids = s.teach.reactions
+        check(Array.isArray(ids) && ids.length <= 31, '表情轨最多 31 项')
+        teach.reactions = ids.map(id => {
+          check(typeof id === 'string' && (!id || assets.get(id)?.kind === 'image'), '教学表情须为已登记的图片')
+          return id
+        })
+      }
+      check(!asset || teach.visual==='focus' || (a.boardPlate===true && a.kind==='video' && !a.sound),
+        '只有操作聚焦镜头可使用普通录屏或图片')
+    }
     let lesson
     if (s.lesson !== undefined) {
       check(s.chat && p.ratio === '9:16' && s.lesson && typeof s.lesson === 'object' &&
@@ -126,12 +142,22 @@ export function validate(p, assets) {
     if (a?.kind === 'video')
       check(s.start + s.duration <= a.duration + 0.041, '截取范围超过视频长度')
     const audio = ref(s.audio, true)
+    if (teach && s.teach.cuts !== undefined) {
+      const { cuts } = s.teach
+      const captions = str(s.caption).split('\n')
+      const end = Math.min(s.duration,assets.get(audio)?.duration ?? Infinity)
+      check(Array.isArray(cuts) && cuts.length <= 30 && cuts.length === captions.length-1 &&
+        captions.every(v=>v.trim()) && cuts.every((v,i)=>Number.isFinite(v) &&
+          v>(cuts[i-1]??0) && v<end), '字幕切点必须与分行数一致，依次递增并位于镜头及音轨内')
+      teach.cuts = [...cuts]
+    }
     if (audio)
       check(
         assets.get(audio).duration <= s.duration + 0.041,
         '配音过长，请延长镜头',
       )
     return {
+      ...(teach ? { teach } : {}),
       ...(lesson ? { lesson } : {}),
       ...(s.chat ? { chat: s.chat } : {}),
       asset,
@@ -164,6 +190,11 @@ export function previousChat(scenes, i) {
 // Retain one extra row while it slides off the top.
 export function chatFrame(p, i, assets) {
   const s = p.scenes[i]
+  if (s.teach) return {name:p.name, index:i, count:p.scenes.length, history:[],
+    seconds:Math.min(s.duration,assets.get(s.audio)?.duration ?? Infinity),
+    ...(assets.get(s.asset)?.boardPlate ? { boardPlate:true } : {}),
+    ...(assets.get(s.audio)?.voiceId==='mambo_zh' ? {speaker:'曼波   /   AI 合成旁白'} : {}),
+    prior:p.scenes[i-1]?.teach }
   if (!s.chat) return null
   if (s.lesson) {
     const audio = assets.get(s.audio)
@@ -201,8 +232,14 @@ export function replyScene(scenes, i) {
   return scene({ chat })
 }
 export function attach(s, a) {
+  if (s.teach?.cuts && a?.id !== s.audio) {
+    s.teach = { ...s.teach }
+    delete s.teach.cuts
+  }
   s.audio = a?.id || ''
-  if (a) s.duration = Math.max(s.duration, Math.ceil(a.duration * 100) / 100)
+  if (a) s.duration = s.teach && !s.asset
+    ? Math.max(.5,Math.min(60,Math.ceil((a.duration+.24)*100)/100))
+    : Math.max(s.duration, Math.ceil(a.duration * 100) / 100)
 }
 export function fitVoiceBatch(p, generated, assets) {
   let scenes = p.scenes
@@ -254,6 +291,7 @@ export function story({ text, style, ratio = '16:9' }) {
 
 export function chatImageIds(s, chat) {
   if (!chat) return []
+  if (s.teach) return s.teach.reactions ?? []
   if (!s.lesson) return chat.history.map(item => item.asset)
   const prev = chat.history[0]
   return [s.lesson.partner, prev?.asset, prev?.lesson?.partner]

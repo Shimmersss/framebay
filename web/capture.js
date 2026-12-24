@@ -1,3 +1,4 @@
+import { gifPlayer, stickerClock } from './gifs.js'
 import { paint } from './paint.js'
 let media, chat, stickers
 
@@ -10,12 +11,14 @@ export function captureTime(s, t, duration, fps) {
 }
 
 async function image(a) {
+  if (a.gifDelays?.length>1) return gifPlayer(a)
   const el = new Image()
   el.src = a.url
   await el.decode()
   return el
 }
 async function openMedia(a, context, images = []) {
+  for (const item of [media,...(stickers||[])]) item?.close?.()
   media = null
   chat = context
   stickers = await Promise.all(images.map(asset => asset ? image(asset) : null))
@@ -45,7 +48,15 @@ async function drawFrame(s, t, fps) {
         media.currentTime = seek
       })
   }
-  paint(window.canvas, s, t, media, chat, stickers)
+  await media?.seek?.(t+s.start)
+  const frames=await Promise.all(stickers.map(async (item,i)=>{
+    if (!item?.seek) return item
+    const time=stickerClock(s,chat,t,i)
+    if (time===null) return null
+    await item.seek(time)
+    return item.canvas
+  }))
+  paint(window.canvas, s, t, media?.canvas ?? media, chat, frames)
   return window.canvas.toDataURL('image/jpeg', 0.96).split(',')[1]
 }
 

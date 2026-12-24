@@ -3,6 +3,11 @@
 export function cuesFor(s, seconds) {
   const source = (s.chat ? s.narration.trim() || s.caption : s.caption || s.narration).trim()
   if (!source || seconds <= 0) return []
+  if (s.teach?.cuts) {
+    const times=[0, ...s.teach.cuts, seconds]
+    return s.caption.split('\n').map((text,i)=>({text,start:times[i],end:Math.min(times[i+1],seconds)}))
+      .filter(cue=>cue.end>cue.start)
+  }
   const parts = []
   for (const line of source.split(/\n+/)) {
     let buffer = ''

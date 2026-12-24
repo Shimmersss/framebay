@@ -15,6 +15,12 @@
 | 保存 | `PUT /api/project` | 覆盖当前工程 |
 | 渲染 | `POST /api/render` | 新增任务，成功后写入 MP4 |
 
+### 创作素材库
+
+- `GET /api/library` 按 `group`、`sub`、`kind`、`q`、`page` 查询。每页 20 项，返回 `{online,total,groups,sections,count,page,pages,items}`。每项包含内容哈希 ID、名称、分类、类型、预览 URL、来源及许可备注。
+- `GET /library/:id` 及 HEAD 只读访问已索引的本地媒体，支持 Range。此处 ID 为 64 位十六进制 SHA-256。
+- `POST /api/library/import` 接受 `{"id":"素材库内容哈希"}`。服务校验原件并按需导入，返回普通 Asset。重复选用复用素材。工程引用返回的 Asset ID。动图的 `gifDelays` 记录各帧时长，单位毫秒。
+
 ### 参数和返回值
 
 - GET /api/project 返回当前工程。PUT /api/project 覆盖保存，body 为工程，返回工程。
@@ -29,6 +35,19 @@
 ## 贴图对话镜头
 
 普通镜头省略 `chat`。提供 `"chat":"left"` 或 `"chat":"right"` 时，`title` 是角色名，`caption` 是气泡台词，`asset` 只能是已登记图片 ID 或空串。空图显示角色首字。竖屏最多显示三句，其余画幅两句。新消息在镜头开始时弹出，音频只取当前句。工程可设 `chatSubtitles:false` 关闭对话底部字幕。API 调用方可单独填写 `narration` 和 `audio`。例如 `{"chat":"left","title":"同学","caption":"请给我一个提示。","duration":3}`。
+
+## 竖屏教学
+
+`GET /api/templates` 提供 `blackboard`、`walkthrough`、`compare` 三个可编辑的示例工程。网页分镜规则见[教学模板](docs/teaching.md)。镜头 `teach` 仅用于 9:16，与 `chat` 互斥。`title`、`caption`、`narration` 分别控制标题、字幕与配音。
+
+```json
+{"name":"练习","ratio":"9:16","scenes":[{"title":"概率示意","caption":"看看两个选项。","duration":3,"teach":{"kind":"blackboard","visual":"bars","notes":"甲 65 / 乙 35"}}]}
+```
+
+- `kind` 对应上述模板 ID。`visual` 在黑板模板可用 `blank`、`loop`、`tokens`、`vectors`、`attention`、`bars`、`append`、`source`、`check`、`derive`。实战操作用 `focus`，对比实验用 `diff`，三者均支持 `steps`。
+- `notes` 最多 240 字，用 ` / ` 分隔各项。仅 `focus` 支持镜头 `asset` 图片或视频，可设 `teach.x`、`teach.y` 为 0–100 的聚焦位置百分比。
+- 可选 `teach.reactions` 接受最多 31 个图片素材 ID，按字幕顺序从第一句起对应。空串沿用之前的表情。新表情在该句开始时从第一帧播放。带有本地 `boardPlate:true` 元数据的无声教学视频可作为上方演示画面，字幕、表情和配音各自独立。
+- 可选 `teach.cuts` 是相对于镜头起点的字幕换行时间数组，单位为秒，最多 30 项。每个换行对应一个严格递增的正数，最后一项小于镜头与音频的有效时长。省略后按文字长度分配时间。
 
 ## 双人教学
 
@@ -54,6 +73,7 @@ curl --noproxy '*' -fsS http://127.0.0.1:47831/api/subtitles \
 
 | voice | 引擎和版本 | 就绪后支持的风格 | 参考音频 / 转写 |
 | --- | --- | --- | --- |
+| `mambo_zh` | 热门配音，曼波中文解说（`engine=mambo`，GPT-SoVITS v2） | 自然 | 均不接受 |
 | `original_01`–`original_07` | 原创二次元，Qwen3 Base 固定参考 | 自然 | 均不接受 |
 | `spark_paimon`、`spark_furina` | 派蒙与芙宁娜，Spark-TTS 0.5B | 自然 | 均不接受 |
 | `genshin_00`–`genshin_52` | 原神角色，GenshinVoice VITS | 自然 | 均不接受 |

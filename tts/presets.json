@@ -1,4 +1,5 @@
 {
+  "mambo_zh": {"label": "曼波", "tag": "中文解说", "engine": "mambo"},
   "original_01": {"label": "樱桃", "tag": "元气甜美", "engine": "qwen3"},
   "original_02": {"label": "白露", "tag": "清冷空灵", "engine": "qwen3"},
   "original_03": {"label": "星璃", "tag": "软萌撒娇", "engine": "qwen3"},

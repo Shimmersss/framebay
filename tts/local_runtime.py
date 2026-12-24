@@ -10,6 +10,14 @@ LOCAL = (Path.home() / "Library/Application Support/FrameBay/tts-v1").resolve()
 
 
 def use_local_python(voice):
+    if voice == "mambo":
+        env = LOCAL / "mambo/venv"
+        if os.getenv("FRAMEBAY_TTS_LOCAL") == "0":
+            raise RuntimeError("本机曼波模型已禁用")
+        if Path(sys.prefix).resolve() != env:
+            python = env / "bin/python3"
+            os.execv(str(python), [str(python), "-B", *sys.argv])
+        return
     if voice not in ("qwen3_clone", "qwen3_narrator", "genshin", "spark", "indextts_narrator"):
         return
     if os.getenv("FRAMEBAY_TTS_LOCAL") == "0" or Path(sys.prefix) == LOCAL / "venv":

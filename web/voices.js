@@ -3,6 +3,7 @@ const legacyVoices = [
   { id: 'xiao_ya', label: '小雅', license: '小雅训练数据限非商业用途。', engine: 'Piper', available: true, styles: [] },
 ]
 const voiceEngines = new Map([
+  ['mambo_zh', 'mambo'],
   ['spark_paimon', 'spark'],
   ['spark_furina', 'spark'],
   ['chaowen', 'piper'],
@@ -65,6 +66,7 @@ export function voiceStyle(voice, preferred) {
 }
 
 const engineNames = new Map([['piper', 'Piper'], ['qwen3', 'Qwen3'], ['indextts', 'IndexTTS'], ['genshin', 'GenshinVoice'], ['spark', 'Spark-TTS']])
+engineNames.set('mambo', 'GPT-SoVITS')
 
 function voiceName(voice) {
   return (engineNames.get(voice.engine.toLowerCase()) ?? voice.engine) + ' · ' + voice.label

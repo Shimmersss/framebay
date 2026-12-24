@@ -1,3 +1,9 @@
+import { gifPlayer, stickerClock } from './gifs.js'
+import { browsePack } from './pack.js'
+import { cuesFor } from './subtitles.js'
+import { teachingTemplates } from './courses.js'
+import { courseEditor } from './teachui.js'
+import { courses, diagrams, visualNames } from './teaching.js'
 import { lessonEditor } from './lessonui.js'
 import { lessonId, speakers } from './lesson.js'
 import {
@@ -39,6 +45,7 @@ const modal = $('modal'),
   redo = [],
   voiceSettings = { voice: 'chaowen', style: '', speed: 1, referenceAssetId: '', referenceText: '' },
   voicePickers = new WeakMap()
+let courseBackend=false
 let p,
   i = 0,
   t = 0,
@@ -63,6 +70,12 @@ function fail(err) {
   else toast(err.message)
 }
 async function api(path, data, method = data ? 'POST' : 'GET', headers = {}) {
+  if ((path==='project'||path==='render') && data?.scenes?.some(s=>s.teach)) {
+    if (data.scenes.some(s=>s.teach?.reactions)) await api('library?page=1')
+    const {templates}=await api('templates')
+    if (!Object.keys(courses).every(id=>templates.some(t=>t.id===id)))
+      throw Error('当前服务版本不支持教学图示。请先更新工作站服务，再保存或导出。')
+  }
   const res = await fetch('/api/' + path, {
     method,
     body: data instanceof File ? data : JSON.stringify(data),
@@ -193,10 +206,36 @@ function sync(el, pos, vol, active = true) {
     })
   else if (!playing || !active) el.pause()
 }
+const gifPlayers = new Map()
+function visual(id, seconds, key) {
+  const item=assets.get(id)
+  if (!item || seconds===null) return null
+  if (!(item.gifDelays?.length>1)) return media(id)
+  const slot=key+':'+id
+  let player=gifPlayers.get(slot)
+  gifPlayers.delete(slot)
+  if (!player) player=gifPlayer(item)
+  gifPlayers.set(slot,player)
+  if (gifPlayers.size>8) {
+    const first=gifPlayers.keys().next().value
+    gifPlayers.get(first).close()
+    gifPlayers.delete(first)
+  }
+  const task=player.seek(seconds)
+  if (task && task!==player.task) {
+    player.task=task
+    task.then(()=>{if(!playing && gifPlayers.has(slot)) draw()}).catch(e=>{
+      if (gifPlayers.has(slot)) { player.close(); toast(e.message) }
+    })
+  }
+  return player.canvas
+}
 function drawScene(s) {
   const chat = chatFrame(p, i, assets)
   const local = t - offset(i)
-  paint(canvas, s, chat && !playing && local === 0 ? 0.25 : local, media(s.asset), chat, chatImageIds(s, chat).map(id => media(id)))
+  const now=chat && !playing && local===0 ? 0.25 : local
+  const images=chatImageIds(s,chat).map((id,k)=>visual(id,stickerClock(s,chat,now,k),k))
+  paint(canvas,s,now,visual(s.asset,s.start+now,'main'),chat,images)
 }
 function draw() {
   drawScene(current())
@@ -307,9 +346,10 @@ function thumb(s) {
     return el
   }
   const el = document.createElement('canvas')
-  el.width = 320
-  el.height = 180
-  paint(el, scene({ style: s.style }), 1)
+  el.width = s.teach ? 180 : 320
+  el.height = s.teach ? 320 : 180
+  if (s.teach) paint(el, s, s.duration*.75, null, chatFrame(p,p.scenes.indexOf(s),assets))
+  else paint(el, scene({ style: s.style }), 1)
   return el
 }
 function card(id, name, el, action, tip) {
@@ -320,15 +360,49 @@ function card(id, name, el, action, tip) {
   b.onclick = action
   $(id).append(b)
 }
+function putReaction(id, cue) {
+  change((n,s)=>{
+    const ids=[...(s.teach.reactions??[])]
+    while(ids.length<=cue) ids.push('')
+    ids[cue]=id
+    while(ids.length && !ids.at(-1)) ids.pop()
+    if (ids.length) s.teach.reactions=ids
+    else delete s.teach.reactions
+  },i,false)
+}
+function openPack(forceCue) {
+  const s=current()
+  const mode=forceCue!==undefined || (s.teach && s.teach.visual!=='focus')?'teach':s.chat?'chat':'normal'
+  const cue=forceCue??Math.max(0,cuesFor(s,Math.min(s.duration,assets.get(s.audio)?.duration??Infinity)).slice(0,31).findLastIndex(row=>row.start<=t-offset(i)))
+  browsePack({dialog,api,mode,cue,receive(a,use,k){
+    assets.set(a.id,a)
+    library()
+    if (!use || current()!==s) { inspector();return }
+    if (mode==='teach') putReaction(a.id,k)
+    else apply(a)
+  }})
+}
+$('browsePack').onclick=()=>openPack()
 function apply(a) {
   if (a.kind === 'audio') {
     tab = 2
     change((n) => (n.music = a.id))
     return
   }
+  if (current().teach && current().teach.visual!=='focus' && a.kind==='image')
+    return putReaction(a.id,Number($('reactionCue')?.value||0))
   change((n, s) => {
+    if (s.teach && s.teach.visual !== 'focus')
+      throw Error('请先切换为普通镜头或实战操作中的聚焦镜头')
     s.asset = a.id
     s.start = 0
+    if (s.teach) {
+      if (a.kind === 'video') {
+        s.duration = Math.min(s.duration,a.duration)
+        s.volume = 0
+      }
+      return
+    }
     if (a.kind === 'video') {
       delete s.chat
       delete s.lesson
@@ -349,11 +423,12 @@ function library() {
       () => change((n, s) => {
         delete s.chat
         delete s.lesson
+        delete s.teach
         Object.assign(s, { style, asset: '', start: 0 })
       }),
       '替换当前画面',
     )
-  const all = [...assets.values()].filter(a => !a.lessonPose && a.lessonIndex == null && !a.lessonBed).reverse()
+  const all = [...assets.values()].filter(a => !a.boardPlate && !a.lessonPose && a.lessonIndex == null && !a.lessonBed).reverse()
   const signal = all.find((a) => a.name === '信号之间.mp4')
   $('hyperframes').hidden = !signal
   $('hyperframesHint').hidden = !!signal
@@ -645,7 +720,7 @@ function inspector() {
     a = assets.get(s.asset),
     area = $('inspect')
   $('sceneLabel').textContent = '镜头 ' + String(i + 1).padStart(2, '0')
-  $('type').textContent = s.lesson ? '双人教学' : s.chat ? '贴图对话' : a
+  $('type').textContent = s.teach ? courses[s.teach.kind] : s.lesson ? '双人教学' : s.chat ? '贴图对话' : a
     ? a.kind === 'image'
       ? '图片'
       : '视频'
@@ -656,8 +731,19 @@ function inspector() {
   if (tab === 0) {
     area.innerHTML =
       '<label for="chat">画面布局</label><select id="chat">' +
-      options({ '': '普通镜头', left: '贴图对话 · 左侧', right: '贴图对话 · 右侧' }, s.chat || '') +
+      options({ '': '普通镜头', left: '贴图对话 · 左侧', right: '贴图对话 · 右侧', ...(s.teach ? {teach:courses[s.teach.kind]} : {}) }, s.teach ? 'teach' : s.chat || '') +
       '</select>' +
+      (s.teach ? '<label for="diagram">教学图示</label><select id="diagram">' +
+        options(Object.fromEntries(diagrams[s.teach.kind].map(v=>[v,visualNames[v]])),s.teach.visual) +
+        '</select><label for="notes">图示内容（用空格 / 空格分项）</label><textarea rows="3" id="notes" maxlength="240">'+
+        esc(s.teach.notes)+'</textarea><button class="soft wide" id="applyNotes">应用图示和内容</button>' +
+        (a?.boardPlate?'<p class="hint">上方是原片的黑板动画。可单独编辑下方表情和字幕。</p><button id="clearPlate" class="soft wide">换回可编辑图示</button>':'') +
+        '<label for="reactionCue">表情随字幕切换</label><select id="reactionCue"></select>' +
+        '<div class="row"><button class="soft" id="pickReaction">选择表情</button><button class="soft" id="clearReaction">取消切换</button></div>' +
+        (s.teach.visual==='focus' ? '<p class="hint">点击素材库的录屏或图片替换示意。按原图宽、高百分比设置点击位置。</p><div class="row"><section>'+
+          field('focusX','横向 %',s.teach.x,'number','min="0" max="100"')+'</section><section>'+
+          field('focusY','纵向 %',s.teach.y,'number','min="0" max="100"')+'</section></div>'+
+          (s.asset?'<button id="clearFocus" class="soft wide">恢复示意界面</button>':'') : '') : '') +
       (s.chat ? '<label for="sticker">角色贴图</label><select id="sticker">' +
         options(Object.fromEntries([['', '用角色首字'], ...[...assets.values()]
           .filter((item) => item.kind === 'image').map((item) => [item.id, item.name])]), s.asset) +
@@ -706,13 +792,46 @@ function inspector() {
         )
         .join('') +
       '</div>'
+    if (s.teach) {
+      if ($('clearPlate')) {
+        for (const key of ['diagram','notes','applyNotes','title']) $(key).disabled=true
+        $('clearPlate').onclick=()=>change((n,x)=>{x.asset='';x.start=0})
+      }
+      const cues=cuesFor(s,Math.min(s.duration,assets.get(s.audio)?.duration??Infinity))
+      if (!cues.length) cues.push({start:0,text:'镜头开始'})
+      const select=$('reactionCue')
+      for(const [j,line] of cues.slice(0,31).entries()){
+        const id=s.teach.reactions?.[j]
+        const option=new Option((j+1)+' · '+line.text+(id?'  ✓':''),String(j))
+        if(id) option.title=assets.get(id).name
+        select.add(option)
+      }
+      select.selectedIndex=Math.max(0,cues.slice(0,31).findLastIndex(c=>c.start<=t-offset(i)))
+      select.onchange=()=>{
+        stop()
+        t=offset(i)+cues[select.selectedIndex].start+.001
+        position()
+      }
+      $('pickReaction').onclick=()=>openPack(select.selectedIndex)
+      $('clearReaction').onclick=()=>putReaction('',select.selectedIndex)
+      const edit = () => change((n,x) => {
+        x.teach.notes=$('notes').value
+        x.teach.visual=$('diagram').value
+        if(x.teach.visual!=='focus'&&x.asset)throw Error('请先恢复示意界面再切换图示')
+      })
+      $('applyNotes').onclick = edit
+      for (const key of ['X','Y']) if ($('focus'+key))
+        $('focus'+key).onchange=e=>change((n,x)=>{x.teach[key.toLowerCase()]=e.target.valueAsNumber})
+      if ($('clearFocus')) $('clearFocus').onclick=()=>change((n,x)=>{x.asset='';x.start=0})
+    }
     $('chat').onchange = (event) => {
       const side = event.target.value
       if (side && a?.kind === 'video') {
-        event.target.value = ''
+        event.target.value = s.teach ? 'teach' : ''
         return toast('请先添加空镜头或选择一张图片')
       }
       change((n, x) => {
+        delete x.teach
         if (x.lesson && side && side !== x.chat) {
           const from = x.asset
           x.asset = x.lesson.partner
@@ -745,11 +864,20 @@ function inspector() {
       input.onchange = () =>
         change(
           (n, x) => {
+            if (key === 'caption' && x.teach) {
+              if (x.caption.replaceAll('\n','')===x.narration.replaceAll('\n','')) {
+                x.narration=input.value
+                x.audio=''
+              }
+              delete x.teach.cuts
+            }
             if (key === 'caption' && x.chat && (!x.narration || x.narration === x.caption)) {
               x.narration = input.value
               x.audio = ''
             }
             x[key] = input.type === 'number' ? input.valueAsNumber : input.value
+            if (key==='caption' && x.teach?.reactions)
+              x.teach.reactions=x.teach.reactions.slice(0,Math.max(1,cuesFor(x,x.duration).length))
             if (
               key === 'start' &&
               a?.kind === 'video' &&
@@ -761,7 +889,7 @@ function inspector() {
           },
           i,
           false,
-          true,
+          !(key==='caption' && s.teach),
         )
       input.oninput = () => {
         if (input.type !== 'number') {
@@ -806,7 +934,8 @@ function inspector() {
     $('narration').onchange = (e) =>
       change(
         (n, x) => {
-          if (x.lesson) x.caption = e.target.value
+          if (x.teach) delete x.teach.cuts
+          if (x.lesson || (x.teach && x.caption.replaceAll('\n','')===x.narration.replaceAll('\n','') && e.target.value.length<=200)) x.caption = e.target.value
           x.narration = e.target.value
           x.audio = ''
           $('audio').value = ''
@@ -928,7 +1057,7 @@ async function speak(all, request) {
     if (attached) change((n) => (n.scenes = scenes))
     if (!skipped.length && !failed) {
       modal.close()
-      return
+      return true
     }
     const summary = ['已挂载 ' + attached + ' 个镜头。']
     if (skipped.length)
@@ -1104,7 +1233,7 @@ function redraw() {
     media(s.lesson.partner)
   }
   $('ratio').value = p.ratio
-  $('ratio').disabled = p.scenes.some(s => s.lesson)
+  $('ratio').disabled = p.scenes.some(s => s.lesson || s.teach)
   $('undo').disabled = !undo.length
   $('redo').disabled = !redo.length
   $('delete').disabled = p.scenes.length === 1
@@ -1123,6 +1252,8 @@ const frame = () => ({ ratio: p.ratio, resolution: p.resolution, fps: p.fps })
 function replace(next, nextTab = 0) {
   try {
     const newP = validate(next, assets)
+    if (newP.scenes.some(s=>s.teach) && !courseBackend)
+      throw Error('请在正常 macOS 会话更新工作站服务并刷新页面，再载入教学工程。')
     modal.close()
     tab = nextTab
     change((n) => Object.assign(n, newP), 0)
@@ -1133,6 +1264,10 @@ function replace(next, nextTab = 0) {
   }
 }
 function previewTemplates(templates) {
+  const missing=teachingTemplates().filter(t=>!templates.some(x=>x.id===t.id))
+  const previewOnly=missing.length>0
+  courseBackend=!previewOnly
+  templates=[...templates,...missing]
   const choice = $('templateChoice')
   choice.replaceChildren(...templates.map(({ name }) => new Option(name)))
   $('templatePicker').hidden = templates.length === 1
@@ -1147,13 +1282,34 @@ function previewTemplates(templates) {
       if (replace(project) && output) exporting(true)
     },
   })
+  const course=courseEditor({
+    previewOnly,frame,settings:{...voiceSettings},mount:mountVoicePicker,stopSamples:pauseSamples,
+    request:settings=>voiceRequest(voiceCatalog.voices,settings,assets),
+    onReady:async (draft,request,settings,output)=>{
+      if (output && ($('export').disabled || ['queued','running'].includes(job?.status)))
+        return toast('已有导出任务进行中')
+      if (!replace(draft,request?1:0) || !request) return
+      Object.assign(voiceSettings,settings)
+      if (await speak(true,request) && output) exporting(true)
+    },
+  })
   if (editor) choice.selectedIndex = lesson
+  const selectedCourse=templates.findIndex(item=>item.id===current().teach?.kind)
+  if(selectedCourse>=0)choice.selectedIndex=selectedCourse
+  const defaultWarning=$('templateWarning').textContent
+  const defaultAction=$('applyTemplate').textContent
   const show = () => {
+    $('templateWarning').textContent=defaultWarning
+    $('applyTemplate').textContent=defaultAction
+    $('applyTemplate').disabled=false
+    $('templateSummary').hidden=$('templateScenes').hidden=false
     const { name, description, project } = selection()
     editor?.setActive(selection().id === lessonId)
     const duration = project.scenes.reduce((sum, s) => sum + s.duration, 0)
     $('templateName').textContent = name
     $('templateDescription').textContent = description
+    course.select(selection())
+    if (Object.hasOwn(courses,selection().id)) return
     $('templateSummary').textContent =
       `${project.scenes.length} 个镜头 · ${fmt(duration)} · 应用画幅 ${p.ratio}` +
       (project.ratio === p.ratio ? '' : '（模板 ' + project.ratio + '）')
@@ -1170,7 +1326,7 @@ function previewTemplates(templates) {
   }
   choice.onchange = show
   $('applyTemplate').onclick = () =>
-    selection().id === lessonId ? editor.generate() : replace({ ...selection().project, ...frame() }, 1)
+    Object.hasOwn(courses,selection().id) ? course.apply() : selection().id === lessonId ? editor.generate() : replace({ ...selection().project, ...frame() }, 1)
   $('cancelTemplate').onclick = editor?.stop ?? (() => modal.close())
   show()
 }
@@ -1217,6 +1373,7 @@ $('templates').onclick = () => {
       </div>
       <h3 id="templateName"></h3>
       <p id="templateDescription"></p>
+      <section id="coursePanel" hidden></section>
       <section id="lessonEditor" hidden>
         <label for="lessonName">视频标题（选填）</label>
         <input id="lessonName" maxlength="80" placeholder="默认取首句，原稿沿用第一期标题">
@@ -1428,13 +1585,14 @@ $('copy').onclick = () =>
   change((n, s) => n.scenes.splice(i + 1, 0, structuredClone(s)), i + 1)
 $('delete').onclick = () => change((n) => n.scenes.splice(i, 1))
 $('add').onclick = () =>
-  change((n) => n.scenes.splice(i + 1, 0, current().lesson ? replyScene(n.scenes, i) : scene()), i + 1)
+  change((n) => n.scenes.splice(i + 1, 0, current().lesson ? replyScene(n.scenes, i) : current().teach ? scene({teach:{kind:current().teach.kind,visual:'steps',notes:'新要点'}}) : scene()), i + 1)
 $('cut').onclick = () => {
   const s = current(),
     d = t - offset(i)
   if (d < 0.5 || s.duration - d < 0.5) return toast('分割两侧至少保留 0.5 秒')
   if (s.audio) return toast('分割前请先在配音轨选择「无」，再分别配音')
   change((n, x) => {
+    if(x.teach)delete x.teach.cuts
     const after = {
       ...x,
       duration: x.duration - d,
@@ -1501,6 +1659,10 @@ document.onkeydown = (e) => {
 }
 try {
   const [project, list] = await Promise.all([api('project'), api('assets')])
+  try {
+    const catalog=await api('templates')
+    courseBackend=Object.keys(courses).every(id=>catalog.templates.some(t=>t.id===id))
+  } catch { /* The template dialog can retry the catalog request. */ }
   list.assets.reverse().forEach((a) => assets.set(a.id, a))
   p = validate(project, assets)
   saved = JSON.stringify(project)

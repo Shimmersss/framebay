@@ -54,6 +54,20 @@ class Jobs(unittest.TestCase):
         job = {"text": "雨停了。", "style": "neutral", "speed": 1, "output": "/tmp/framebay-unused.wav", **changes}
         return synthesize.serve_job(voice, json.dumps(job).encode())
 
+    def test_mambo_preset(self):
+        from tts.mambo import segments
+        job = self.job("mambo", preset="mambo_zh", speed=1.08)
+        self.assertIsNone(job["reference"])
+        self.assertEqual(list(segments("AI 和 AIGC")), ["诶艾和 AIGC"])
+        for fields in ({}, {"preset": "spark_paimon"}, {"preset": "mambo_zh", "style": "warm"},
+                       {"preset": "mambo_zh", "referenceAudio": "untrusted.wav"}):
+            with self.assertRaises(ValueError):
+                self.job("mambo", **fields)
+        text = "看一下这个例子。" * 40
+        parts = list(segments(text))
+        self.assertEqual("".join(parts), text)
+        self.assertTrue(all(0 < len(part) <= 85 for part in parts))
+
     def test_valid_and_invalid_jobs(self):
         self.assertEqual(self.job(style="warm")["text"], "雨停了。")
         for changes in ({"style": "loud"}, {"speed": 2}, {"speed": True}, {"speed": "1"}, {"text": " "},

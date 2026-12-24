@@ -144,3 +144,14 @@ printf '%s\n' "$TEXT" |
 `spark_paimon` 与 `spark_furina` 使用 [各自的独立权重](https://huggingface.co/wesjos/spark-tts-genshin-charactors-new)，复用同一套 BiCodec。模型卡的许可不代表角色或声线可商用。仅在有相应使用权时使用。
 
 在上述 tts-v1 下创建 spark-zh，保留派蒙和芙宁娜原始目录名，包含各自的模型、配置及分词器。[基础模型](https://huggingface.co/wesjos/spark-tts-genshin-charactors/tree/main/Spark-TTS-0.5B/BiCodec) 的 BiCodec 目录放在同级。复用本机 MLX Audio 0.6.12 和 Transformers。检查空间及文件哈希后，用本机 venv 直接运行 `tts/synthesize.py --voice spark --serve`，按原预设协议分别验证两个 ID。两者成功后在 tts-v1 写入非空 spark.ready 验收记录，样音放在 NAS 的 data/tts/presets/ 对应 ID.wav 中。若禁用本机环境或缺少文件，应用不会改用其他角色。
+
+## 曼波中文解说
+
+「热门配音 → 曼波」使用 ID `mambo_zh`，引擎 `mambo`，支持自然风格和 0.75–1.5 倍速。文案直接在本地转为 32 kHz 单声道音频。独立出现的大写 AI 按两个字母读。短句可按行分隔，长文会优先按标点拆段。源代码许可不涵盖声音的商业使用授权。
+
+本机目录为 `~/Library/Application Support/FrameBay/tts-v1/mambo`，可以跟随已有的 tts-v1 链接放在扩展盘。使用独立 Python 3.12 虚拟环境与 CPU 推理。依赖和模型不随仓库分发。迁移机器时保留以下文件并重建虚拟环境。
+
+- `runtime/GPT-SoVITS` 使用[固定引擎版本](https://github.com/RVC-Boss/GPT-SoVITS/tree/d7c2210da8c013e81a94bfc7b811a477c99fd506)。按[中文前处理配置](https://github.com/Ebony-Vinyl/EAC-design-world/blob/main/scripts/install-mambo.py)使 chinese2.py 读取环境变量 is_g2pw，工作进程设为 False。将[中文 RoBERTa、HuBERT](https://huggingface.co/lj1995/GPT-SoVITS/tree/8f8857563c040d542de108a2c18b0425abd6c9c5)放入 GPT_SoVITS/pretrained_models。
+- `gpt-model` 使用 [MamboTTS v1.2.1](https://github.com/Tsukimisaka/MamboTTS/releases/tag/v1.2.1) 中匹配的双权重、refer.wav。工作进程首次加载核对[文件摘要](mambo-files.json)。模型包变化时请重新检查来源与兼容性。
+- `venv` 使用[依赖清单](https://github.com/Ebony-Vinyl/EAC-design-world/blob/main/scripts/mambo-requirements.txt)，另装 wordsegment 1.3.1 与 setuptools 80.10.2。使用 FFmpeg、FFprobe。预先将 NLTK 的 cmudict、averaged_perceptron_tagger、averaged_perceptron_tagger_eng 安装到 `nltk_data`，保留 zip 和解压目录。中英混排使用 fast-langdetect 自带词表。工作进程禁止 Python 网络连接。
+- 验收时使用 `data/tts/venv/bin/python3 -B tts/synthesize.py --voice mambo --serve`，每行提交一个含 `"preset":"mambo_zh"` 的标准任务，不能带参考参数。核对两条不同文案的回复、音频和读音后，在本机 mambo 目录写入非空的 `mambo.ready`。将通过试听的样音放在工程 `data/tts/presets/mambo_zh.wav`。样音缺失时仍可配音。禁用本机模型或扩展盘离线时无法合成，不会自动切换音色。

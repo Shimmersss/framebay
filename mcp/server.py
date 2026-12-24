@@ -42,6 +42,17 @@ ASSET_ID = rf"^({ID})?$"
 RATIO = string("画幅", enum=["16:9", "9:16", "1:1"])
 STYLE = string("画面风格", enum=["orbit", "dune", "wave"])
 SCENE = fields({
+    "teach": fields({
+        "kind": string("教学模板", enum=["blackboard", "walkthrough", "compare"]),
+        "visual": string("图示类型", enum=["steps", "blank", "loop", "tokens", "vectors", "attention",
+                                         "bars", "append", "source", "check", "derive", "focus", "diff"]),
+        "notes": string("图示各项，以空格斜线空格分隔", maxLength=240),
+        "x": number("聚焦横坐标百分比", 0, maximum=100),
+        "y": number("聚焦纵坐标百分比", 0, maximum=100),
+        "reactions": {"type": "array", "maxItems": 31,
+                      "items": string("各句的表情图片 ID，空串沿用上句", pattern=ASSET_ID)},
+        "cuts": {"type": "array", "maxItems": 30, "items": number("字幕切点秒数", 0, maximum=60)},
+    }, "kind", "visual", "notes"),
     "lesson": fields({
         "partner": string("双人教学中对方的立绘 ID，仅用于 9:16 对话", pattern=ASSET_ID),
         "board": string("教学画面重点，留空按台词生成", maxLength=48),

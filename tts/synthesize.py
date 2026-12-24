@@ -344,14 +344,16 @@ def check_job(voice, style, speed, output, raw, reference):
 
 def serve_job(voice, line):
     job = json.loads(line)
-    if "preset" in job or voice in ("genshin", "spark"):
+    if "preset" in job or voice in ("genshin", "spark", "mambo"):
         preset = job.get("preset")
         entry = PRESETS.get(preset)
-        expected = {"qwen3_clone": "qwen3", "genshin": "genshin", "spark": "spark"}.get(voice)
+        expected = {"qwen3_clone": "qwen3", "genshin": "genshin", "spark": "spark", "mambo": "mambo"}.get(voice)
         if (not entry or entry["engine"] != expected or job["style"] != "neutral"
                 or set(job) != {"text", "style", "speed", "output", "preset"}):
             raise ValueError("无效的预设音色参数")
         result = check_job(preset, job["style"], job["speed"], Path(job["output"]), job["text"], None)
+        if voice == "mambo":
+            return result
         if voice == "spark":
             return {**result, "speaker": entry["label"]}
         if voice == "genshin":
@@ -443,6 +445,9 @@ def serve(voice):
         engine = None
         for line in sys.stdin.buffer:
             job = serve_job(voice, line)
+            if engine is None and voice == "mambo":
+                from mambo import MamboEngine
+                engine = MamboEngine(LOCAL / "mambo", publish_wav)
             if engine is None and voice == "genshin":
                 from genshin import GenshinEngine
                 engine = GenshinEngine(TTS_HOME, publish_wav)
@@ -457,7 +462,7 @@ def serve(voice):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--voice", required=True, choices=[*PACKAGES, "genshin", "spark"])
+    parser.add_argument("--voice", required=True, choices=[*PACKAGES, "genshin", "spark", "mambo"])
     parser.add_argument("--serve", action="store_true", help="常驻模式，从 stdin 逐行接收 JSON 任务")
     parser.add_argument("--style", choices=LABELS)
     parser.add_argument("--speed", type=float)
@@ -466,7 +471,7 @@ def main():
     args = parser.parse_args()
     use_local_python(args.voice)
     single = (args.style, args.speed, args.output)
-    if args.voice in ("genshin", "spark") and not args.serve:
+    if args.voice in ("genshin", "spark", "mambo") and not args.serve:
         parser.error("角色配音 需要通过 --serve 选择角色")
     if args.serve:
         if any(value is not None for value in (*single, args.reference_audio)):

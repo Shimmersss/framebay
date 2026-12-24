@@ -81,7 +81,7 @@ class StdioTests(unittest.TestCase):
         self.assertFalse(scenes["items"]["additionalProperties"])
         self.assertEqual(set(scenes["items"]["properties"]), {
             "title", "caption", "style", "effect", "duration", "asset",
-            "start", "volume", "narration", "audio", "chat", "lesson",
+            "start", "volume", "narration", "audio", "chat", "lesson", "teach",
         })
         lesson = scenes["items"]["properties"]["lesson"]
         self.assertEqual(set(lesson["properties"]), {"partner", "board"})
@@ -96,7 +96,8 @@ class StdioTests(unittest.TestCase):
         self.assertEqual(params["voice"]["default"], "chaowen")
         self.assertEqual(params["voice"]["enum"],
                          ["chaowen", "xiao_ya", "qwen3_narrator", "qwen3_clone", "indextts_narrator", *server.PRESETS])
-        self.assertEqual(len(server.PRESETS), 62)
+        self.assertEqual(len(server.PRESETS), 63)
+        self.assertEqual(server.PRESETS["mambo_zh"]["engine"], "mambo")
         self.assertIn("3–15", params["referenceAssetId"]["description"])
         self.assertEqual(params["referenceText"]["maxLength"], 300)
         clone, refs = voice["allOf"]
@@ -192,6 +193,18 @@ class RequestTests(unittest.TestCase):
                 with self.subTest(asset=bad), self.assertRaises(server.ToolError):
                     server.prepare_request("save_project", {"name": "片", "ratio": "1:1",
                                                             "music": bad, "scenes": [{}]})
+
+    def test_teaching_project(self):
+        teach = {"kind": "blackboard", "visual": "bars", "notes": "甲 60 / 乙 40", "cuts": [1]}
+        for name in ("save_project", "submit_render"):
+            def check(spec):
+                return server.prepare_request(name, {"name": "示例", "ratio": "9:16", "scenes": [
+                    {"teach": spec, "duration": 3, "caption": "甲\n乙"}]})
+            check(teach)
+            for patch in ({"x": -1}, {"kind": "html"}, {"visual": "js"}, {"cuts": [True]},
+                          {"notes": "a"*241}, {"file": "file:///a"}):
+                with self.assertRaises(server.ToolError):
+                    check(dict(teach, **patch))
 
     def test_project_limits(self):
         project = {"name": "片", "ratio": "9:16", "scenes": [{"duration": 10}] * 60}

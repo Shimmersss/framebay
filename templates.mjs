@@ -1,3 +1,4 @@
+import { teachingTemplates } from './web/courses.js'
 import { lessonId, parseLesson } from './web/lesson.js'
 import { scene, validate } from './web/project.js'
 
@@ -54,6 +55,7 @@ export function listProjectTemplates() {
           '芙宁娜：把讲义发给它，让它找出遗漏，再出一道练习题。',
         ].join('\n'), '用 AI 检查复习效果'),
       },
+      ...teachingTemplates(),
     ],
   }
 }

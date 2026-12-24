@@ -309,11 +309,17 @@ test('preset routes only expose registered WAVs and keep internal speaker parame
   const wav = resolve(import.meta.dirname, '../evidence/voice.wav')
   fs.symlinkSync(wav, 'data/tts/presets/original_01.wav')
   fs.copyFileSync(wav, 'data/tts/presets/genshin_00.wav')
+  fs.copyFileSync(wav, 'data/tts/presets/mambo_zh.wav')
   for (const id of ['original_01', 'genshin_53', 'constructor', 'genshin_00.wav', 'original_01.txt'])
     assert.equal((await request('/api/voice-samples/' + id)).status, 404)
   const { voices } = (await request('/api/voices')).body
   const original = voices.find((v) => v.id === 'original_01')
   const role = voices.find((v) => v.id === 'genshin_00')
+  const mambo = voices.find((v) => v.id === 'mambo_zh')
+  assert.equal(mambo.category, '热门配音')
+  assert.equal(mambo.sampleUrl, '/api/voice-samples/mambo_zh')
+  assert.equal(mambo.available, false)
+  assert.match(mambo.reason, /本机/)
   assert.equal(original.sampleUrl, null)
   assert.equal(role.sampleUrl, '/api/voice-samples/genshin_00')
   assert.equal(role.available, false)
@@ -336,7 +342,7 @@ test('preset routes only expose registered WAVs and keep internal speaker parame
     assert.equal(job.preset, id)
     assert.equal(v.available, false)
   }
-  for (const [v, worker] of [[original, 'qwen3_clone'], [role, 'genshin']]) {
+  for (const [v, worker] of [[original, 'qwen3_clone'], [role, 'genshin'], [mambo, 'mambo']]) {
     const { args, job } = voiceWorkerInput(v, { text: line }, 'out.wav')
     assert.equal(job.preset, v.id)
     assert.deepEqual(args, ['tts/synthesize.py', '--voice', worker, '--serve'])
