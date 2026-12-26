@@ -1,0 +1,65 @@
+{
+  "name": "从讲义生成自测题",
+  "ratio": "9:16",
+  "resolution": "1080p",
+  "fps": 30,
+  "scenes": [
+    {
+      "teach": {
+        "kind": "walkthrough",
+        "visual": "focus",
+        "notes": "添加附件 / 复习讲义.pdf / 选择文件",
+        "x": 50,
+        "y": 50
+      },
+      "asset": "",
+      "audio": "",
+      "title": "导入讲义",
+      "caption": "先选一份可以分享的课程资料。",
+      "style": "dune",
+      "effect": "none",
+      "narration": "先选一份可以分享的课程资料。",
+      "duration": 3,
+      "start": 0,
+      "volume": 1
+    },
+    {
+      "teach": {
+        "kind": "walkthrough",
+        "visual": "focus",
+        "notes": "输入提问 / 每次只出一道题，等我回答后再提示。 / 发送",
+        "x": 50,
+        "y": 50
+      },
+      "asset": "",
+      "audio": "",
+      "title": "写清规则",
+      "caption": "让它只依据讲义出题，等你回答以后再给提示。",
+      "style": "dune",
+      "effect": "none",
+      "narration": "让它只依据讲义出题，等你回答以后再给提示。",
+      "duration": 4.4,
+      "start": 0,
+      "volume": 1
+    },
+    {
+      "teach": {
+        "kind": "walkthrough",
+        "visual": "steps",
+        "notes": "提供材料 / 逐题回答 / 核对出处"
+      },
+      "asset": "",
+      "audio": "",
+      "title": "保存这三步",
+      "caption": "最后记得对照原文检查答案。",
+      "style": "dune",
+      "effect": "none",
+      "narration": "最后记得对照原文检查答案。",
+      "duration": 2.8,
+      "start": 0,
+      "volume": 1
+    }
+  ],
+  "music": "",
+  "musicVolume": 0.18
+}

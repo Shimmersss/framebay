@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readdir, readFile } from 'node:fs/promises'
 import { duplexPair } from 'node:stream'
 import { text } from 'node:stream/consumers'
 import { test } from 'node:test'
@@ -6,6 +7,19 @@ import { plan } from '../render.mjs'
 import { server } from '../server.mjs'
 import { listProjectTemplates } from '../templates.mjs'
 import { validate } from '../web/project.js'
+
+test('downloadable JSON files match the catalog and open with an empty library', async () => {
+  const dir = new URL('../templates/', import.meta.url)
+  const { templates } = listProjectTemplates()
+  const files = (await readdir(dir)).filter((file) => file.endsWith('.json'))
+  assert.deepEqual(files.sort(), templates.map(({ id }) => id + '.json').sort())
+  for (const { id, project } of templates) {
+    const file = new URL(id + '.json', dir)
+    const downloaded = JSON.parse(await readFile(file, 'utf8'))
+    assert.deepEqual(downloaded, project, id)
+    assert.deepEqual(validate(downloaded, new Map()), downloaded, id)
+  }
+})
 
 test('signal-study is a complete, editable project without media dependencies', () => {
   const catalog = listProjectTemplates()

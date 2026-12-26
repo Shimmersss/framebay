@@ -1,0 +1,95 @@
+{
+  "name": "语言模型怎样接话？",
+  "ratio": "9:16",
+  "resolution": "1080p",
+  "fps": 30,
+  "scenes": [
+    {
+      "teach": {
+        "kind": "blackboard",
+        "visual": "blank",
+        "notes": "早上好，请喝一杯 / ？"
+      },
+      "asset": "",
+      "audio": "",
+      "title": "下一段是什么？",
+      "caption": "请补全这句话，早上好，请喝一杯什么？",
+      "style": "dune",
+      "effect": "none",
+      "narration": "请补全这句话，早上好，请喝一杯什么？",
+      "duration": 3.8,
+      "start": 0,
+      "volume": 1
+    },
+    {
+      "teach": {
+        "kind": "blackboard",
+        "visual": "tokens",
+        "notes": "早上 / 好 / ， / 请 / 喝 / 一杯"
+      },
+      "asset": "",
+      "audio": "",
+      "title": "拆分输入",
+      "caption": "先把输入分成小片段。",
+      "style": "dune",
+      "effect": "none",
+      "narration": "先把输入分成小片段。",
+      "duration": 2.4,
+      "start": 0,
+      "volume": 1
+    },
+    {
+      "teach": {
+        "kind": "blackboard",
+        "visual": "attention",
+        "notes": "早上 / 好 / ， / 请 / 喝 / 一杯"
+      },
+      "asset": "",
+      "audio": "",
+      "title": "关联线索",
+      "caption": "前面的词会影响模型对下一个片段的预测。",
+      "style": "dune",
+      "effect": "none",
+      "narration": "前面的词会影响模型对下一个片段的预测。",
+      "duration": 4,
+      "start": 0,
+      "volume": 1
+    },
+    {
+      "teach": {
+        "kind": "blackboard",
+        "visual": "bars",
+        "notes": "喝一杯 / 茶 50 / 水 32 / 其他 18"
+      },
+      "asset": "",
+      "audio": "",
+      "title": "比较概率",
+      "caption": "这里用一组示意数字，比较几种可能的答案。",
+      "style": "dune",
+      "effect": "none",
+      "narration": "这里用一组示意数字，比较几种可能的答案。",
+      "duration": 4.2,
+      "start": 0,
+      "volume": 1
+    },
+    {
+      "teach": {
+        "kind": "blackboard",
+        "visual": "append",
+        "notes": "请喝一杯 / 茶 / 吧 / 。"
+      },
+      "asset": "",
+      "audio": "",
+      "title": "接回上文",
+      "caption": "每生成一个片段，就把它加回上文，继续预测。",
+      "style": "dune",
+      "effect": "none",
+      "narration": "每生成一个片段，就把它加回上文，继续预测。",
+      "duration": 4.4,
+      "start": 0,
+      "volume": 1
+    }
+  ],
+  "music": "",
+  "musicVolume": 0.18
+}

@@ -1,0 +1,79 @@
+{
+  "chatSubtitles": false,
+  "name": "用 AI 检查复习效果",
+  "ratio": "9:16",
+  "resolution": "1080p",
+  "fps": 30,
+  "scenes": [
+    {
+      "lesson": {
+        "partner": "",
+        "board": ""
+      },
+      "chat": "left",
+      "asset": "",
+      "audio": "",
+      "title": "派蒙",
+      "caption": "复习时，怎么知道自己真的学会了？",
+      "style": "dune",
+      "effect": "none",
+      "narration": "复习时，怎么知道自己真的学会了？",
+      "duration": 4,
+      "start": 0,
+      "volume": 1
+    },
+    {
+      "lesson": {
+        "partner": "",
+        "board": ""
+      },
+      "chat": "right",
+      "asset": "",
+      "audio": "",
+      "title": "芙宁娜",
+      "caption": "先把书合起来，用自己的话讲一遍。",
+      "style": "dune",
+      "effect": "none",
+      "narration": "先把书合起来，用自己的话讲一遍。",
+      "duration": 4,
+      "start": 0,
+      "volume": 1
+    },
+    {
+      "lesson": {
+        "partner": "",
+        "board": ""
+      },
+      "chat": "left",
+      "asset": "",
+      "audio": "",
+      "title": "派蒙",
+      "caption": "那我怎么让人工智能帮我检查呢？",
+      "style": "dune",
+      "effect": "none",
+      "narration": "那我怎么让人工智能帮我检查呢？",
+      "duration": 4,
+      "start": 0,
+      "volume": 1
+    },
+    {
+      "lesson": {
+        "partner": "",
+        "board": ""
+      },
+      "chat": "right",
+      "asset": "",
+      "audio": "",
+      "title": "芙宁娜",
+      "caption": "把讲义发给它，让它找出遗漏，再出一道练习题。",
+      "style": "dune",
+      "effect": "none",
+      "narration": "把讲义发给它，让它找出遗漏，再出一道练习题。",
+      "duration": 6,
+      "start": 0,
+      "volume": 1
+    }
+  ],
+  "music": "",
+  "musicVolume": 0.18
+}

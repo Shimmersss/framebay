@@ -1,0 +1,61 @@
+{
+  "name": "怎么让 AI 帮你复习？",
+  "ratio": "9:16",
+  "resolution": "1080p",
+  "fps": 30,
+  "scenes": [
+    {
+      "teach": {
+        "kind": "compare",
+        "visual": "diff",
+        "notes": "帮我复习 / 帮我复习这份讲义的第二章"
+      },
+      "asset": "",
+      "audio": "",
+      "title": "同一任务，两种问法",
+      "caption": "试着给复习任务加上材料和范围。",
+      "style": "dune",
+      "effect": "none",
+      "narration": "试着给复习任务加上材料和范围。",
+      "duration": 3.2,
+      "start": 0,
+      "volume": 1
+    },
+    {
+      "teach": {
+        "kind": "compare",
+        "visual": "diff",
+        "notes": "给我题目和答案 / 给我题目，等我答完再批改"
+      },
+      "asset": "",
+      "audio": "",
+      "title": "再加一条约束",
+      "caption": "想先自己试一遍，就把答案留到最后。",
+      "style": "dune",
+      "effect": "none",
+      "narration": "想先自己试一遍，就把答案留到最后。",
+      "duration": 3.6,
+      "start": 0,
+      "volume": 1
+    },
+    {
+      "teach": {
+        "kind": "compare",
+        "visual": "steps",
+        "notes": "同一份材料 / 只改一处要求 / 对照输出"
+      },
+      "asset": "",
+      "audio": "",
+      "title": "自己试一次",
+      "caption": "换成你正在学的课程，比较两次回答。",
+      "style": "dune",
+      "effect": "none",
+      "narration": "换成你正在学的课程，比较两次回答。",
+      "duration": 3.6,
+      "start": 0,
+      "volume": 1
+    }
+  ],
+  "music": "",
+  "musicVolume": 0.18
+}

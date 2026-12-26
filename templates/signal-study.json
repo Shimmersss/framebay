@@ -1,0 +1,46 @@
+{
+  "name": "信号之间 · 动效模板",
+  "ratio": "16:9",
+  "resolution": "1080p",
+  "fps": 30,
+  "scenes": [
+    {
+      "asset": "",
+      "audio": "",
+      "title": "沙丘电台",
+      "caption": "日落前，我按了三下电键",
+      "style": "dune",
+      "effect": "warm",
+      "narration": "日落前，我按了三下电键。",
+      "duration": 3.5,
+      "start": 0,
+      "volume": 1
+    },
+    {
+      "asset": "",
+      "audio": "",
+      "title": "穿过夜空",
+      "caption": "三道脉冲，飞向星环",
+      "style": "wave",
+      "effect": "zoom",
+      "narration": "三道脉冲，飞向星环。",
+      "duration": 3.5,
+      "start": 0,
+      "volume": 1
+    },
+    {
+      "asset": "",
+      "audio": "",
+      "title": "回信",
+      "caption": "星环那头，也闪了三下",
+      "style": "orbit",
+      "effect": "fade",
+      "narration": "星环那头，也闪了三下。",
+      "duration": 4,
+      "start": 0,
+      "volume": 1
+    }
+  ],
+  "music": "",
+  "musicVolume": 0.18
+}
