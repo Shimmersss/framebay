@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="#模板下载"><strong>模板下载</strong></a> ·
+  <a href="#模板下载"><strong>动图与下载</strong></a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="docs/guide.md">使用手册</a> ·
   <a href="API.md">HTTP API</a> ·
@@ -15,22 +15,63 @@
 
 ## 模板下载
 
-**5 套模板共 18 镜**，每份 JSON 都是独立的 FrameBay 工程，含字幕和旁白文案，空素材库也能打开。点击模板名查看源文件，或右键点击「下载」将链接另存为 `.json`。
+**5 套可编辑模板 · 18 个镜头**　动图按原时长循环播放。点模板名查看工程内容，右键点击「下载 JSON」可将文件另存到本机。
 
-| 模板 | 画幅 | 镜头 · 时长 | 打开后能看到什么 | 文件 |
-| :--- | :---: | ---: | :--- | :---: |
-| [信号之间](templates/signal-study.json) | 16:9 | 3 镜 · 11 秒 | 从沙丘电台发出信号，穿过频谱，收到星环的回信 | [下载](https://raw.githubusercontent.com/Shimmersss/framebay/main/templates/signal-study.json) |
-| [动态黑板](templates/blackboard.json) | 9:16 | 5 镜 · 18.8 秒 | 拆分「早上好，请喝一杯」，用连线和概率图猜下一个词 | [下载](https://raw.githubusercontent.com/Shimmersss/framebay/main/templates/blackboard.json) |
-| [实战操作](templates/walkthrough.json) | 9:16 | 3 镜 · 10.2 秒 | 放大讲义上传按钮，演示点击，也能换成自己的录屏 | [下载](https://raw.githubusercontent.com/Shimmersss/framebay/main/templates/walkthrough.json) |
-| [AI 对比实验](templates/compare.json) | 9:16 | 3 镜 · 10.4 秒 | 并排展示两种提问方式，标出新增的要求 | [下载](https://raw.githubusercontent.com/Shimmersss/framebay/main/templates/compare.json) |
-| [双人教学](templates/duo-lesson.json) | 9:16 | 4 镜 · 18 秒 | 两人轮流提问和回答，上方同步展示复习步骤 | [下载](https://raw.githubusercontent.com/Shimmersss/framebay/main/templates/duo-lesson.json) |
+<table>
+  <tr>
+    <td colspan="2" width="50%" valign="top">
+      <a href="docs/images/signal-study.gif"><img src="docs/images/signal-study.gif" width="100%" alt="信号之间，夕阳沉入沙丘，脉冲穿过频谱，星环闪烁回信"></a><br>
+      <sub>横屏模板　·　16:9　·　3 镜　·　11 秒</sub><br>
+      <strong><a href="templates/signal-study.json">信号之间</a></strong><br>
+      沙丘电台发出三道脉冲，星环那头也闪了三下。<br>
+      <a href="https://raw.githubusercontent.com/Shimmersss/framebay/main/templates/signal-study.json">↓ 下载 JSON</a>
+    </td>
+    <td colspan="2" width="50%" valign="top">
+      <a href="https://raw.githubusercontent.com/Shimmersss/framebay/main/evidence/transformer-01.mp4"><img src="docs/images/transformer-01.gif" width="100%" alt="做题王和大阪翻开论文，对照图一找出解码器的输入。点击获取完整有声 MP4"></a><br>
+      <sub>成片选映　·　做题王 × 大阪　·　约 2 分 30 秒</sub><br>
+      <strong>Transformer 小课堂 01</strong><br>
+      翻译还没开始，哪来的「输出」？<br>
+      <a href="https://raw.githubusercontent.com/Shimmersss/framebay/main/evidence/transformer-01.mp4">▶ 完整有声版</a>　<sub>MP4 · 720p · 16.2 MB</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="25%" valign="top">
+      <a href="docs/images/blackboard.gif"><img src="docs/images/blackboard.gif" width="100%" alt="动态黑板，将一句话拆成片段，画出注意力连线，比较下一个词的概率"></a><br>
+      <sub>9:16 · 5 镜 · 18.8 秒</sub><br>
+      <strong><a href="templates/blackboard.json">动态黑板</a></strong><br>
+      拆词、连线与概率图<br>
+      <a href="https://raw.githubusercontent.com/Shimmersss/framebay/main/templates/blackboard.json">↓ 下载 JSON</a>
+    </td>
+    <td width="25%" valign="top">
+      <a href="docs/images/walkthrough.gif"><img src="docs/images/walkthrough.gif" width="100%" alt="实战操作，聚焦上传按钮、演示点击并生成操作步骤卡"></a><br>
+      <sub>9:16 · 3 镜 · 10.2 秒</sub><br>
+      <strong><a href="templates/walkthrough.json">实战操作</a></strong><br>
+      录屏放大与点击提示<br>
+      <a href="https://raw.githubusercontent.com/Shimmersss/framebay/main/templates/walkthrough.json">↓ 下载 JSON</a>
+    </td>
+    <td width="25%" valign="top">
+      <a href="docs/images/compare.gif"><img src="docs/images/compare.gif" width="100%" alt="AI 对比实验，并排显示两种问法，逐步标出新增要求"></a><br>
+      <sub>9:16 · 3 镜 · 10.4 秒</sub><br>
+      <strong><a href="templates/compare.json">AI 对比实验</a></strong><br>
+      双栏对照与差异高亮<br>
+      <a href="https://raw.githubusercontent.com/Shimmersss/framebay/main/templates/compare.json">↓ 下载 JSON</a>
+    </td>
+    <td width="25%" valign="top">
+      <a href="docs/images/duo-lesson.gif"><img src="docs/images/duo-lesson.gif" width="100%" alt="双人教学，对话气泡左右交替，上方板书依次展示复习步骤"></a><br>
+      <sub>9:16 · 4 镜 · 18 秒</sub><br>
+      <strong><a href="templates/duo-lesson.json">双人教学</a></strong><br>
+      轮流问答与同步板书<br>
+      <a href="https://raw.githubusercontent.com/Shimmersss/framebay/main/templates/duo-lesson.json">↓ 下载 JSON</a>
+    </td>
+  </tr>
+</table>
 
-![四套竖屏模板的实际画面，从左到右依次为动态黑板、实战操作、AI 对比实验、双人教学](docs/images/teaching.webp)
+<sub>点模板动图可放大。点做题王的片段可获取完整成片，含 AI 辅助插画和合成语音。也可查看<a href="docs/images/teaching.webp">竖屏模板静态对照图</a>。</sub>
 
 > [!IMPORTANT]
 > 工作站只保存一个当前工程。**打开 JSON 或载入模板会替换当前工程并自动保存。** 先点左上角的工程名，选择「下载工程 JSON」备份，另行保留素材。然后在同一菜单选择「打开工程 JSON」。
 
-如果已安装工作站，也可以直接点「代码动效模板」。三套[竖屏教学模板](docs/teaching.md)支持先换稿、看预览，再载入时间线。体验双人教学时，如果还没有立绘，请用「打开工程 JSON」载入下载的无声示例。要从模板菜单生成双人配音，请先[配置立绘与音色](docs/duo-lesson.md)。
+五份工程都含字幕和旁白文案，空素材库也能打开。已安装工作站也可直接点「代码动效模板」。三套[竖屏教学模板](docs/teaching.md)支持先换稿、看预览，再载入时间线。体验双人教学时，如果还没有立绘，请用「打开工程 JSON」载入下载的无声示例。要从模板菜单生成双人配音，请先[配置立绘与音色](docs/duo-lesson.md)。
 
 ## 快速开始
 
