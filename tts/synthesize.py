@@ -359,7 +359,8 @@ def serve_job(voice, line):
         if voice == "genshin":
             return {**result, "speakerId": entry["speakerId"]}
         folder = TTS_HOME / "presets"
-        wav, txt = (folder / (preset + ext) for ext in (".wav", ".txt"))
+        wav = folder / (preset + (".ref.wav" if entry.get("separateReference") else ".wav"))
+        txt = folder / (preset + ".txt")
         if any(path.resolve() != path or not path.is_file() for path in (wav, txt)):
             raise ValueError("预设样本缺失或使用了链接")
         with wave.open(str(wav)) as audio:
@@ -368,7 +369,7 @@ def serve_job(voice, line):
         transcript = txt.read_text(encoding="utf-8").strip()
         if not 1 <= len(transcript) <= 300 or "\x00" in transcript:
             raise ValueError("无效的预设转写")
-        return {**result, "reference": wav, "transcript": transcript}
+        return {**result, "reference": wav, "transcript": transcript, "seed": entry.get("seed")}
     raw = job["text"]
     if voice == "qwen3_clone":
         raw = json.dumps({"text": raw, "referenceText": job.get("referenceText")})
@@ -426,6 +427,8 @@ class Engine:
         start = time.perf_counter()
         if self.qwen:
             instruct = QWEN_INSTRUCTIONS[job["style"]] if self.voice == "qwen3_narrator" else None
+            if job.get("seed") is not None:
+                mx.random.seed(job["seed"])
             audio, sample_rate = generate_qwen(self.model, job["text"], instruct, job["reference"], job["transcript"])
         else:
             reference = job["reference"] or TTS_HOME / "indextts_reference.wav"

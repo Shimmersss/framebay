@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { audioPlan } from '../web/preview.js'
 import { demo, fitVoiceBatch, scene, validate } from '../web/project.js'
-import { voiceGroups, readVoiceCatalog, readVoiceWaveformAudio, voicePickerView, voiceProgress, voiceRequest, voiceStatus } from '../web/voices.js'
+import { referenceTranscript, voiceGroups, readVoiceCatalog, readVoiceWaveformAudio, voicePickerView, voiceProgress, voiceRequest, voiceStatus } from '../web/voices.js'
 
 const audition = '雨停了。先听一听，屋檐还在滴水。别急——等那盏灯亮起来，我们就出发。'
 const directory = [
@@ -78,6 +78,7 @@ test('waveform audio is fetched for generated assets and both historical Piper p
     { engine: 'piper', voiceId: 'chaowen' },
     { engine: 'genshin', voiceId: 'genshin_52' },
     { engine: 'mambo', voiceId: 'mambo_zh' },
+    { engine: 'qwen3', voiceId: 'mambo_clear' },
     { engine: 'qwen3', voiceId: 'original_07' },
     { engine: 'Piper', voiceId: 'xiao_ya' },
     { engine: 'qwen3', voiceId: 'qwen3_narrator' },
@@ -170,6 +171,19 @@ const samples = new Map([
     ['a' + duration, { id: 'a' + duration, kind: 'audio', duration, name: '参考' + duration }]),
 ])
 
+test('saved transcripts only prefill valid voice references and stay editable', () => {
+  const sample = { ...samples.get('a3'), referenceText: '  早安。 ' }
+  assert.equal(referenceTranscript(sample), '早安。')
+  for (const referenceText of [null, 1, ' ', 'a\0b', '字'.repeat(301)])
+    assert.equal(referenceTranscript({ ...sample, referenceText }), '')
+  assert.equal(referenceTranscript(undefined), '')
+  assert.equal(referenceTranscript({ ...sample, duration: 16 }), '')
+  assert.equal(referenceTranscript({ ...sample, kind: 'video' }), '')
+  const assets = new Map([[sample.id, sample]])
+  const settings = { voice: clone.id, speed: 1, referenceAssetId: sample.id, referenceText: '修改。' }
+  assert.equal(voiceRequest(choices, settings, assets).referenceText, '修改。')
+})
+
 test('picker keeps labels short and exposes version, disabled reasons, audio choices and clone-only transcript', () => {
   const settings = { voice: clone.id, referenceAssetId: 'a3' }
   const view = voicePickerView(choices, settings, samples)
@@ -235,6 +249,8 @@ test('preset groups, audition and direct requests share the selected ID', () => 
   assert.equal(view.showReference, false)
   assert.equal(view.sample.url, v.sampleUrl)
   assert.equal(view.choices.at(-1).label, '樱桃 · 元气甜美')
+  const clear = { ...v, id: 'mambo_clear', tag: undefined, label: '录屏曼波 · 清亮快讲', category: '热门配音' }
+  assert.equal(voicePickerView([clear], { voice: clear.id }, samples).choices[0].label, clear.label)
   assert.deepEqual(voiceRequest(voices, settings, samples), { voice: v.id, speed: 1.1, style: 'neutral' })
   assert.equal(voicePickerView([{ ...v, sampleUrl: '/assets/private' }], settings, samples).sample, null)
 })

@@ -4,6 +4,7 @@ const legacyVoices = [
 ]
 const voiceEngines = new Map([
   ['mambo_zh', 'mambo'],
+  ['mambo_clear', 'qwen3'],
   ['spark_paimon', 'spark'],
   ['spark_furina', 'spark'],
   ['chaowen', 'piper'],
@@ -77,6 +78,13 @@ function validReference(asset) {
     asset.duration >= 3 && asset.duration <= 15
 }
 
+export function referenceTranscript(asset) {
+  const text = asset?.referenceText
+  if (!validReference(asset) || typeof text !== 'string' || text.includes('\0') || [...text].length > 300)
+    return ''
+  return text.trim()
+}
+
 export function voiceGroups(voices) {
   const groups = new Map()
   for (const voice of voices) {
@@ -90,7 +98,8 @@ export function voiceGroups(voices) {
 export function voicePickerView(voices, settings, assets) {
   const voice = voices.find((v) => v.id === settings.voice)
   const choices = voices.map((v) => {
-    const short = v.engine === 'genshin' ? v.label : v.tag ? v.label + ' · ' + v.tag : voiceName(v)
+    const short = v.engine === 'genshin' || v.id === 'mambo_clear' ? v.label
+      : v.tag ? v.label + ' · ' + v.tag : voiceName(v)
     const name = [short, v.version].filter(Boolean).join(' · ')
     const reason = v.available ? '' : v.reason || '请检查本地模型与运行环境'
     return { id: v.id, disabled: !v.available, reason, name,

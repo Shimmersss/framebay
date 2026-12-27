@@ -142,10 +142,11 @@ const voices = [
     license: '受 bilibili 模型许可约束，商用需复核。', supportsReference: true },
   ...Object.entries(presets).map(([id, preset]) => ({
     id, label: preset.label, tag: preset.tag, engine: preset.engine,
-    category: preset.engine === 'mambo' ? '热门配音' : preset.engine !== 'qwen3' ? '原神角色' : '原创二次元',
+    category: preset.category ?? (preset.engine === 'mambo' ? '热门配音' : preset.engine !== 'qwen3' ? '原神角色' : '原创二次元'),
     version: { mambo: 'GPT-SoVITS v2', spark: 'Spark-TTS · 0.5B', genshin: 'VITS · G_809000',
       qwen3: 'Qwen3 Base · 1.7B 8-bit' }[preset.engine],
-    license: preset.engine !== 'qwen3' ? '角色声音商用授权未确认，商用前请复核。' : 'Apache-2.0',
+    license: preset.separateReference ? 'Qwen3 Base · Apache-2.0，参考声音商用前请复核授权。'
+      : preset.engine !== 'qwen3' ? '角色声音商用授权未确认，商用前请复核。' : 'Apache-2.0',
   })),
 ].map((voice) => ({
   category: '常用配音', supportsReference: false, requiresReference: false, requiresReferenceText: false, ...voice,
@@ -307,8 +308,10 @@ async function presetDetails(voice, engineReason) {
   const sample = await presetFile(id, '.wav')
   let reason = engine === 'spark' ? await sparkReason(id)
     : engine === 'mambo' ? await mamboReason() : await engineReason
-  if (engine === 'qwen3' && (!sample || !await presetFile(id, '.txt')))
-    reason = '缺少原创音色样本或转写'
+  if (engine === 'qwen3') {
+    const reference = presets[id].separateReference ? await presetFile(id, '.ref.wav') : sample
+    if (!reference || !await presetFile(id, '.txt')) reason = '缺少音色参考音频或转写'
+  }
   return { ...voice, reason, available: !reason, styles: ['neutral'],
     styleLabels: { neutral: catalog.styleLabels.neutral },
     sampleUrl: sample ? '/api/voice-samples/' + id : null }

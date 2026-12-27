@@ -54,6 +54,25 @@ class Jobs(unittest.TestCase):
         job = {"text": "雨停了。", "style": "neutral", "speed": 1, "output": "/tmp/framebay-unused.wav", **changes}
         return synthesize.serve_job(voice, json.dumps(job).encode())
 
+    def test_qwen_preset_uses_private_reference_and_fixed_seed(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            folder = home / "presets"
+            folder.mkdir()
+            audio = folder / "mambo_clear.ref.wav"
+            (folder / "mambo_clear.txt").write_text("早上好。", encoding="utf-8")
+            with patch.object(synthesize, "TTS_HOME", home):
+                with self.assertRaises(ValueError):
+                    self.job("qwen3_clone", preset="mambo_clear")
+                shutil.copyfile(ROOT / "evidence/voice.wav", audio)
+                job = self.job("qwen3_clone", preset="mambo_clear")
+                self.assertEqual(job["reference"], audio)
+                self.assertEqual(job["transcript"], "早上好。")
+                self.assertEqual(job["seed"], 512)
+                with self.assertRaises(ValueError):
+                    self.job("qwen3_clone", preset="mambo_clear", seed=0)
+
     def test_mambo_preset(self):
         from tts.mambo import segments
         job = self.job("mambo", preset="mambo_zh", speed=1.08)

@@ -24,7 +24,7 @@ const soundtrack = new PreviewAudio()
 import { paint } from './paint.js'
 import { readTemplates } from './templates.js'
 import { downloadableExport } from './export.js'
-import { readVoiceCatalog, readVoiceWaveformAudio, voiceGroups, voicePickerView, voiceProgress, voiceRequest, voiceStatus, voiceStyle } from './voices.js'
+import { readVoiceCatalog, readVoiceWaveformAudio, referenceTranscript, voiceGroups, voicePickerView, voiceProgress, voiceRequest, voiceStatus, voiceStyle } from './voices.js'
 const $ = (id) => document.getElementById(id),
   icon = (n) => '<i data-lucide="' + n + '"></i>',
   icons = () => lucide.createIcons()
@@ -697,7 +697,7 @@ function mountVoicePicker(id, settings, updateActions) {
   search.oninput = selectMatch
   reference.onchange = () => {
     settings.referenceAssetId = reference.value
-    settings.referenceText = ''
+    settings.referenceText = transcript.required ? referenceTranscript(assets.get(reference.value)) : ''
     update()
   }
   transcript.oninput = () => {

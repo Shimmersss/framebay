@@ -73,6 +73,7 @@ curl --noproxy '*' -fsS http://127.0.0.1:47831/api/subtitles \
 
 | voice | 引擎和版本 | 就绪后支持的风格 | 参考音频 / 转写 |
 | --- | --- | --- | --- |
+| `mambo_clear` | 热门配音，录屏曼波 · 清亮快讲（Qwen3 Base 1.7B 固定参考） | 自然 | 均不接受 |
 | `mambo_zh` | 热门配音，曼波中文解说（`engine=mambo`，GPT-SoVITS v2） | 自然 | 均不接受 |
 | `original_01`–`original_07` | 原创二次元，Qwen3 Base 固定参考 | 自然 | 均不接受 |
 | `spark_paimon`、`spark_furina` | 派蒙与芙宁娜，Spark-TTS 0.5B | 自然 | 均不接受 |

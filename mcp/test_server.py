@@ -96,7 +96,8 @@ class StdioTests(unittest.TestCase):
         self.assertEqual(params["voice"]["default"], "chaowen")
         self.assertEqual(params["voice"]["enum"],
                          ["chaowen", "xiao_ya", "qwen3_narrator", "qwen3_clone", "indextts_narrator", *server.PRESETS])
-        self.assertEqual(len(server.PRESETS), 63)
+        self.assertEqual(len(server.PRESETS), 64)
+        self.assertEqual(server.PRESETS["mambo_clear"]["engine"], "qwen3")
         self.assertEqual(server.PRESETS["mambo_zh"]["engine"], "mambo")
         self.assertIn("3–15", params["referenceAssetId"]["description"])
         self.assertEqual(params["referenceText"]["maxLength"], 300)

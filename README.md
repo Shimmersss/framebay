@@ -129,6 +129,7 @@ bash 启动工作站.command
 
 | 音色 | 用法 |
 | --- | --- |
+| 热门配音（`mambo_clear`） | 录屏曼波 · 清亮快讲，Qwen3 Base 1.7B 固定参考。需单独部署本地音频和转写。 |
 | 热门配音（`mambo_zh`） | 曼波中文解说，独立 GPT-SoVITS v2 环境。声音商用授权未确认。 |
 | 原创二次元（`original_01` 至 `original_07`） | 樱桃、白露、星璃、月见、初雪、铃音、夜岚。由 Qwen3 Base 读取本地固定样音与转写。 |
 | 原神角色（`spark_paimon`、`spark_furina`） | Spark-TTS 独立中文权重。角色声音商用授权未确认。 |

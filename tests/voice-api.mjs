@@ -310,12 +310,22 @@ test('preset routes only expose registered WAVs and keep internal speaker parame
   fs.symlinkSync(wav, 'data/tts/presets/original_01.wav')
   fs.copyFileSync(wav, 'data/tts/presets/genshin_00.wav')
   fs.copyFileSync(wav, 'data/tts/presets/mambo_zh.wav')
-  for (const id of ['original_01', 'genshin_53', 'constructor', 'genshin_00.wav', 'original_01.txt'])
+  fs.copyFileSync(wav, 'data/tts/presets/mambo_clear.wav')
+  fs.writeFileSync('data/tts/presets/mambo_clear.txt', line)
+  fs.symlinkSync(wav, 'data/tts/presets/mambo_clear.ref.wav')
+  for (const id of ['mambo_clear.ref', 'original_01', 'genshin_53', 'constructor', 'genshin_00.wav', 'original_01.txt'])
     assert.equal((await request('/api/voice-samples/' + id)).status, 404)
   const { voices } = (await request('/api/voices')).body
   const original = voices.find((v) => v.id === 'original_01')
   const role = voices.find((v) => v.id === 'genshin_00')
   const mambo = voices.find((v) => v.id === 'mambo_zh')
+  const clear = voices.find((v) => v.id === 'mambo_clear')
+  assert.equal(clear.category, '热门配音')
+  assert.equal(clear.engine, 'qwen3')
+  assert.equal(clear.sampleUrl, '/api/voice-samples/mambo_clear')
+  assert.match(clear.reason, /缺少音色参考音频/)
+  assert.equal(clear.supportsReference, false)
+  assert.equal(clear.seed, undefined)
   assert.equal(mambo.category, '热门配音')
   assert.equal(mambo.sampleUrl, '/api/voice-samples/mambo_zh')
   assert.equal(mambo.available, false)
@@ -342,7 +352,7 @@ test('preset routes only expose registered WAVs and keep internal speaker parame
     assert.equal(job.preset, id)
     assert.equal(v.available, false)
   }
-  for (const [v, worker] of [[original, 'qwen3_clone'], [role, 'genshin'], [mambo, 'mambo']]) {
+  for (const [v, worker] of [[original, 'qwen3_clone'], [clear, 'qwen3_clone'], [role, 'genshin'], [mambo, 'mambo']]) {
     const { args, job } = voiceWorkerInput(v, { text: line }, 'out.wav')
     assert.equal(job.preset, v.id)
     assert.deepEqual(args, ['tts/synthesize.py', '--voice', worker, '--serve'])

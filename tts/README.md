@@ -127,6 +127,7 @@ printf '%s\n' "$TEXT" |
 [预设目录](presets.json)登记稳定 ID、名称和引擎。转写和试听样本保存在 `data/tts/presets/`。权重和运行库可分布在项目 `data/` 与下述本机 SSD 目录，换机需单独恢复。仅安装可信且有权使用的资源。
 
 - 在 `data/tts/presets/` 下按 ID 放置普通 WAV 文件，例如 `original_01.wav` 和 `genshin_00.wav`。试听只读取对应 WAV，不读取素材库或扫描其他音频。使用单声道 PCM16。不要使用符号链接。
+- 「热门配音 → 录屏曼波 · 清亮快讲」使用 `qwen3_clone` 和固定采样种子。试听读取 `mambo_clear.wav`，配音使用独立的 `mambo_clear.ref.wav`（3–15 秒）和 `mambo_clear.txt`（UTF-8 逐字转写）。三份文件均保存在本地，不随仓库分发。使用前请确认声音授权。
 - 原创音色使用已经验收的 `qwen3_clone`，每个 ID 需要一份 3–15 秒参考 WAV 和同名 UTF-8 逐字转写 TXT（1–300 字）。保留这两份文件即可重复配音，无需在工作站加载 VoiceDesign。
 - 原神角色使用本机 `data/GenshinVoice/` 下的 [GenshinVoice](https://github.com/TimeRainStarSky/GenshinVoice) 代码、`configs/genshin.json` 和 `G_809000.pth`。仅在确认来源和使用权后安装。当前验证版本为 d8d4aaf，PyTorch 缺少 torch.jit.script 时，需在 commons.py 移除该装饰器并保留函数。复用工作站 Python、PyTorch，独立依赖安装到 `data/GenshinVoice/local-packages/`，包括 cn2an、jieba、pypinyin、pypinyin-dict、Unidecode、phonemizer 和 setuptools<81。角色编号 0–52 与模型说话者顺序一致，样音仅供试听。代码许可不代表角色声音商用授权。
 - 首次更新服务代码需在正常 Mac 会话中让工作站重新加载后端。补齐本地文件后，可在「AI 配音」刷新音色状态。预设通过同一合成接口提交，服务端按 ID 选择固定参考或角色编号，不接受前端指定文件路径或说话者编号。
