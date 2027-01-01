@@ -1,3 +1,4 @@
+import { importLatest } from './generated.mjs'
 import { collection, locate, include } from './library.mjs'
 import { lessonAudio } from './lesson-audio.mjs'
 import http from 'node:http'
@@ -93,7 +94,7 @@ async function register(id, file, name, metadata) {
         '-protocol_whitelist',
         'file',
         '-format_whitelist',
-        !metadata || metadata.libraryId
+        !metadata || metadata.libraryId || metadata.generatedId
           ? 'mov,matroska,webm,wav,ogg,mp3,aac,image2,jpeg_pipe,png_pipe,webp_pipe,gif'
           : 'wav',
         '-show_entries',
@@ -504,6 +505,11 @@ async function body(req) {
   return JSON.parse(Buffer.concat(buf))
 }
 export const importFromLibrary = id => include(id, assets, register)
+let pendingImport
+export function importGenerated() {
+  pendingImport ??= importLatest(assets, register).finally(() => { pendingImport = undefined })
+  return pendingImport
+}
 export const server = http.createServer(async (req, res) => {
   const json = (v, status = 200) => {
     res.writeHead(status, {
@@ -574,6 +580,7 @@ export const server = http.createServer(async (req, res) => {
       return serve(req,res,locate(path.slice(9)).file)
     if (key === 'GET /api/assets')
       return json({ assets: [...assets.values()].reverse() })
+    if (key === 'POST /api/generated/import') return json(await importGenerated())
     if (key === 'POST /api/assets') {
       const name = str(url.searchParams.get('name'), 255),
         ext = extname(name).toLowerCase(),

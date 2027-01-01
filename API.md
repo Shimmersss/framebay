@@ -12,8 +12,13 @@
 | 取样音 | `GET /api/voice-samples/:id` | 只读，可使用 HEAD |
 | 分镜和字幕 | `POST /api/story`、`/api/subtitles` | 返回结果，不保存工程 |
 | 导入与合成 | `POST /api/assets`、`/api/voice` | 新增本地素材 |
+| [导入生成镜头](#导入生成镜头) | `POST /api/generated/import` | 新增或复用本地素材 |
 | 保存 | `PUT /api/project` | 覆盖当前工程 |
 | 渲染 | `POST /api/render` | 新增任务，成功后写入 MP4 |
+
+### 导入生成镜头
+
+`POST /api/generated/import` 发送 `{}`。按文件修改时间选择 `data/generated/` 中最新的任务 MP4，跳过符号链接。返回带 `generatedId` 的视频 Asset，按任务 ID 复用。无文件时返回 400。操作不调用外部 API，不改工程。
 
 ### 创作素材库
 

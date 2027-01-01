@@ -459,6 +459,22 @@ function library() {
   }
   icons()
 }
+$('importGenerated').onclick = async () => {
+  const button = $('importGenerated')
+  button.disabled = true
+  try {
+    const asset = await api('generated/import', {})
+    assets.delete(asset.id)
+    assets.set(asset.id, asset)
+    $('filter').firstElementChild.click()
+    inspector()
+    toast('已载入「' + asset.name + '」，点击素材即可使用')
+  } catch (error) {
+    fail(error)
+  } finally {
+    button.disabled = false
+  }
+}
 async function upload(files) {
   for (const file of files) {
     toast('正在导入 ' + file.name)
