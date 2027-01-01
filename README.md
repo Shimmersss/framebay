@@ -5,19 +5,47 @@
 <p align="center">用 Codex 把文字和分镜变成镜头，在 Mac 上剪辑、配音，导出带字幕的短片。</p>
 
 <p align="center">
+  <a href="#生成镜头选映">生成镜头</a> ·
   <a href="#快速开始">安装工作站</a> ·
   <a href="#千问生视频"><strong>生成第一个镜头</strong></a> ·
-  <a href="#模板下载">动态样片与模板</a> ·
+  <a href="#模板下载">模板下载</a> ·
   <a href="docs/guide.md">使用手册</a> ·
   <a href="API.md">HTTP API</a> ·
   <a href="mcp/README.md">MCP</a>
 </p>
 
-| 想从哪里开始？ | 准备什么 | 第一步 |
-| --- | --- | --- |
-| **文字生成视频** | 一句动作描述 | [在 Codex 预览请求](#千问生视频) |
-| **图片生成视频** | 一张首帧、一对首尾帧或一组分镜 | [选择图片用法](#选对参考图) |
-| **本地剪辑** | 自己的素材或仓库里的 5 套模板 | [导出第一支短片](#导出第一支短片) |
+## 生成镜头选映
+
+以下四段截自**万相 3.0** 的实际生成结果。点击动图可单独观看。GIF 保留原速，静音循环播放。
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/images/paper-flight.gif"><img src="docs/images/paper-flight.gif" width="100%" alt="纸飞机掠过云层，向远处的白城滑翔"></a><br>
+      <strong>云海航线</strong>　<sub>跟拍 · 4 秒</sub><br>
+      纸飞机掠过云层，向远处的白城滑翔。
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/images/paper-scatter.gif"><img src="docs/images/paper-scatter.gif" width="100%" alt="礼帽飞起，黑衣人的身影散成纸片"></a><br>
+      <strong>纸上谢幕</strong>　<sub>形变 · 3 秒</sub><br>
+      礼帽飞起，黑衣人的身影散成纸片。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/images/sun-gate.gif"><img src="docs/images/sun-gate.gif" width="100%" alt="骑士推开巨门，镜头穿过门缝进入长廊"></a><br>
+      <strong>日落之门</strong>　<sub>推进 · 4 秒</sub><br>
+      骑士推开巨门，镜头穿过门缝进入长廊。
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/images/dark-wings.gif"><img src="docs/images/dark-wings.gif" width="100%" alt="双翼在落日下展开，黑羽随人物落下"></a><br>
+      <strong>逆光降临</strong>　<sub>角色动作 · 4 秒</sub><br>
+      双翼在落日下展开，黑羽随人物落下。
+    </td>
+  </tr>
+</table>
+
+[试着生成自己的镜头](#千问生视频)　·　[查看多图参考用法](#选对参考图)　·　[直接用本地模板剪辑](#模板下载)
 
 ## 快速开始
 
@@ -215,4 +243,4 @@ printf '%s\n' '镜头沿沙丘缓慢推进，保留风声。' | python3 -IB "$to
 
 ---
 
-[更新记录](WORKLOG.md) · [代码结构](docs/guide.md#代码结构) · [协作规则](AGENTS.md) · 首页结构参考 [Best-README-Template](https://github.com/othneildrew/Best-README-Template)
+[更新记录](WORKLOG.md) · [代码结构](docs/guide.md#代码结构) · [协作规则](AGENTS.md) · 首页布局参考 [Wan2.1](https://github.com/Wan-Video/Wan2.1) 和 [Best-README-Template](https://github.com/othneildrew/Best-README-Template)
